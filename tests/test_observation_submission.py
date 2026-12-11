@@ -12,8 +12,12 @@ from services.edge.src.pipeline.submit import endpoint, event_batches, load_obse
 def test_replay_preserves_event_ids_and_batches(tmp_path):
     records = [
         Observation(
-            event_id=uuid4(), camera_id=uuid4(), visitor_id="temporary",
-            event_type="ENTRY", observed_at=datetime.now(UTC), confidence=0.9,
+            event_id=uuid4(),
+            camera_id=uuid4(),
+            visitor_id="temporary",
+            event_type="ENTRY",
+            observed_at=datetime.now(UTC),
+            confidence=0.9,
         )
         for _ in range(501)
     ]
@@ -32,8 +36,10 @@ def test_api_origin_validation():
     assert endpoint("https://retail.example", tenant, store).endswith("/events")
     assert endpoint("http://127.0.0.1:8001", tenant, store).endswith("/events")
     for origin in (
-        "http://retail.example", "https://user:pass@retail.example",
-        "https://retail.example/path", "https://retail.example?token=secret",
+        "http://retail.example",
+        "https://user:pass@retail.example",
+        "https://retail.example/path",
+        "https://retail.example?token=secret",
     ):
         with pytest.raises(ValueError):
             endpoint(origin, tenant, store)

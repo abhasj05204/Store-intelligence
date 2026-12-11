@@ -82,7 +82,11 @@ def submit(path: Path, origin: str, tenant: UUID, store: UUID, token: str) -> Im
         )
         with opener.open(request, timeout=30) as response:
             result = ImportResult.model_validate_json(response.read(65536))
-        if result.accepted < 0 or result.duplicates < 0 or result.accepted + result.duplicates != len(batch):
+        if (
+            result.accepted < 0
+            or result.duplicates < 0
+            or result.accepted + result.duplicates != len(batch)
+        ):
             raise RuntimeError("central API did not acknowledge the entire batch")
         accepted += result.accepted
         duplicates += result.duplicates
