@@ -26,7 +26,9 @@ class ByteTrackAssociation:
 
     def update(self, detections: list[Detection]) -> dict[int, Detection]:
         rows = self.sv.Detections(
-            xyxy=self.np.asarray([d.bbox for d in detections], dtype=self.np.float32).reshape(-1, 4),
+            xyxy=self.np.asarray([d.bbox for d in detections], dtype=self.np.float32).reshape(
+                -1, 4
+            ),
             confidence=self.np.asarray([d.confidence for d in detections], dtype=self.np.float32),
             class_id=self.np.zeros(len(detections), dtype=int),
         )
