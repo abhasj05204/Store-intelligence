@@ -28,7 +28,7 @@ async def tenant_scope(conn: AsyncConnection, tenant_id: UUID) -> None:
 
 async def require_restricted_role(conn: AsyncConnection) -> None:
     """Reject privileged login or role membership that could bypass isolation."""
-    allowed = (
+    allowed: bool = (
         await conn.execute(
             text(
                 """

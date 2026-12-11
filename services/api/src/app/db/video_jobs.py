@@ -80,7 +80,10 @@ async def enqueue(
         ).one_or_none()
         if calibration is None:
             raise ValueError("calibration does not belong to this camera")
-        entry_line_y, direction = calibration
+        raw_line, raw_direction = calibration
+        if not isinstance(raw_line, (float, int)) or not isinstance(raw_direction, str):
+            raise TypeError("invalid stored camera calibration")
+        entry_line_y, direction = float(raw_line), raw_direction
     if entry_line_y is None or not 0 < entry_line_y < 1:
         raise ValueError("invalid calibration line")
     job_id = uuid4()
