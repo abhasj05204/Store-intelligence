@@ -12,7 +12,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+from packages.contracts.src.contracts.business import Observation
 
 from services.api.src.app.db.engine import postgres_engine
 from services.api.src.app.db.video_jobs import (
@@ -70,19 +73,24 @@ async def register(args: argparse.Namespace) -> None:
         await engine.dispose()
 
 
-def infer(job: ClaimedJob, spool: Path, model: Path):
+def infer(job: ClaimedJob, spool: Path, model: Path) -> tuple[list[Observation], int]:
+    import cv2
+
     clip = verified_clip(spool, job.clip_sha256)
     with TemporaryDirectory(prefix="retail-job-") as directory:
         output = Path(directory) / "observations.jsonl"
-        result = process_video(
-            clip,
-            model,
-            job.camera_id,
-            output,
-            job.clip_start,
-            job.entry_line_y,
-            authorized=True,
-        )
+        try:
+            result = process_video(
+                clip,
+                model,
+                job.camera_id,
+                output,
+                job.clip_start,
+                job.entry_line_y,
+                authorized=True,
+            )
+        except cv2.error as exc:
+            raise ValueError("video decoder or inference failed") from exc
         return load_observations(output), result["frames_processed"]
 
 
@@ -113,7 +121,7 @@ async def work_once(engine: AsyncEngine, spool: Path, model: Path) -> bool:
         logger.info("video job succeeded: %s", job.job_id)
     except LeaseLost:
         logger.warning("video job lease lost: %s", job.job_id)
-    except Exception:
+    except (ValueError, OSError, RuntimeError, SQLAlchemyError, ImportError):
         logger.warning("video job processing failed: %s", job.job_id)
         try:
             async with engine.begin() as conn:
