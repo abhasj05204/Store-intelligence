@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.exc import DBAPIError
 
 from packages.contracts.src.contracts.business import Observation
 from services.api.src.app.db.engine import postgres_engine
@@ -20,10 +21,12 @@ from services.api.src.app.db.schema import (
     cameras,
     detection_events,
     organizations,
+    pos_transactions,
     stores,
     video_jobs,
 )
 from services.api.src.app.db.video_jobs import LeaseLost, claim, complete, enqueue, fail
+from services.api.src.app.security.db_scope import require_worker_role
 from services.worker.video import stage_clip, work_once
 
 DIGEST = "a" * 64
@@ -191,11 +194,24 @@ async def test_real_model_worker_publishes_success(queue_db, tmp_path):
         writer.release()
     spool = tmp_path / "spool"
     digest = stage_clip(clip, spool)
-    async with engine.begin() as conn:
-        job_id = await enqueue(conn, tenant, store, camera, digest, datetime.now(UTC), 0.5)
-    assert await work_once(engine, spool, Path(model))
-    assert not await work_once(engine, spool, Path(model))
+    worker_url = os.environ.get("TEST_WORKER_POSTGRES_URL")
+    if not worker_url:
+        pytest.fail("restricted worker login required for real model integration")
+    worker = postgres_engine(worker_url)
+    try:
+        async with worker.begin() as conn:
+            await require_worker_role(conn)
+            job_id = await enqueue(conn, tenant, store, camera, digest, datetime.now(UTC), 0.5)
+            with pytest.raises(DBAPIError):
+                async with conn.begin_nested():
+                    await conn.execute(select(pos_transactions))
+        assert await work_once(worker, spool, Path(model))
+        assert not await work_once(worker, spool, Path(model))
+    finally:
+        await worker.dispose()
     async with engine.connect() as conn:
+        with pytest.raises(RuntimeError, match="restricted"):
+            await require_worker_role(conn)
         row = (
             (await conn.execute(select(video_jobs).where(video_jobs.c.job_id == job_id)))
             .mappings()
@@ -204,3 +220,37 @@ async def test_real_model_worker_publishes_success(queue_db, tmp_path):
         assert row["status"] == "succeeded"
         assert row["frames_processed"] == 3
         assert row["events_emitted"] == 0
+
+
+@pytest.mark.asyncio
+async def test_restricted_worker_can_publish_events(queue_db):
+    worker_url = os.environ.get("TEST_WORKER_POSTGRES_URL")
+    if not worker_url:
+        pytest.skip("requires a restricted worker integration login")
+    _, tenant, store, camera = queue_db
+    worker = postgres_engine(worker_url)
+    try:
+        stamp = datetime.now(UTC)
+        async with worker.begin() as conn:
+            await require_worker_role(conn)
+            await enqueue(conn, tenant, store, camera, DIGEST, stamp, 0.5)
+            job = await claim(conn)
+            assert job is not None
+        async with worker.begin() as conn:
+            await complete(
+                conn,
+                job,
+                [
+                    Observation(
+                        event_id=uuid4(),
+                        camera_id=camera,
+                        visitor_id="temporary",
+                        event_type="ENTRY",
+                        observed_at=stamp,
+                        confidence=0.9,
+                    )
+                ],
+                10,
+            )
+    finally:
+        await worker.dispose()

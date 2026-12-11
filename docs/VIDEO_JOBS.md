@@ -11,7 +11,7 @@ private spool (owner-only permissions). The register command stages the
 clip atomically under its SHA-256 digest; no original path enters the database. Do not mount it into a public
 web server. Files are limited to 64 MiB and checked against the digest
 before processing. The existing five-minute constant-frame-rate evaluation
-limit applies. Set POSTGRES_URL to a disposable migrated database.
+limit applies. Set WORKER_POSTGRES_URL to the restricted worker login of a disposable migrated database. See DATABASE_SECURITY.md.
 
 ```bash
 uv run --locked --group vision python -m services.worker.video --spool data/clips register \
@@ -31,6 +31,6 @@ references before removal. POSIX spool permissions must be owner-only.
 Do not register footage already imported manually or overlapping footage:
 cross-run semantic deduplication and coverage reconciliation remain open.
 This is not a public upload service, sandboxed decoder, production queue,
-camera calibration UI or a commercial deployment. Worker permissions,
+camera calibration UI or a commercial deployment. Deployment grant review,
 retention enforcement, quotas, resource isolation and real-world testing
 remain mandatory before a customer pilot.

@@ -26,6 +26,7 @@ jobs:
     env:
       POSTGRES_URL: postgresql+asyncpg://vision_ci:vision_ci_password@127.0.0.1:5432/vision_ci
       TEST_POSTGRES_URL: postgresql+asyncpg://vision_ci:vision_ci_password@127.0.0.1:5432/vision_ci
+      TEST_WORKER_POSTGRES_URL: postgresql+asyncpg://vision_worker:ci_worker_password@127.0.0.1:5432/vision_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,6 +36,10 @@ jobs:
       - run: uv sync --locked --group vision
       - run: uv run --locked --group vision pip-audit --local
       - run: uv run --locked --group vision alembic upgrade head
+      - name: Provision restricted worker login
+        run: |
+          docker exec -i ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U vision_ci -d vision_ci < infra/postgres/worker-role.sql
+          docker exec ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U vision_ci -d vision_ci -c "CREATE ROLE vision_worker LOGIN PASSWORD 'ci_worker_password' IN ROLE retail_worker"
       - name: Fetch and verify the pinned official checkpoint
         run: |
           curl --fail --location --retry 2 --max-time 120 \
