@@ -86,7 +86,7 @@ async def test_metrics_unique_visitors(client):
     resp = await client.get("/stores/STORE_BLR_002/metrics")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["unique_visitors"] >= 3
+    assert data["unique_visitors"] == 3
 
 
 @pytest.mark.asyncio
@@ -105,7 +105,7 @@ async def test_metrics_zero_purchases(client):
     resp = await client.get("/stores/STORE_BLR_002/metrics")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["conversion_rate"] == 0.0
+    assert data["conversion_rate"] is None
 
 
 @pytest.mark.asyncio
