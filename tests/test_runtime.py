@@ -1,4 +1,5 @@
 """Guard the distinction between synthetic smoke data and real inference."""
+
 from datetime import UTC, datetime
 
 import pytest

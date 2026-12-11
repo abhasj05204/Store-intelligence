@@ -3,14 +3,20 @@
 The original prototype did not perform inference. Keep this entry point
 explicitly unavailable until D10 integrates a licensed model and tracker.
 """
+
 from __future__ import annotations
 
 import argparse
 from datetime import datetime
 
 
-def process_video(video_path: str, store_id: str, camera_id: str,
-                  output_path: str, clip_start: datetime | None = None):
+def process_video(
+    video_path: str,
+    store_id: str,
+    camera_id: str,
+    output_path: str,
+    clip_start: datetime | None = None,
+):
     raise NotImplementedError(
         "Real video inference is not implemented. See milestone D10. "
         "No detection events have been generated."

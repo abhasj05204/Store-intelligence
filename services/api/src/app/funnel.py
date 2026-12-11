@@ -39,8 +39,10 @@ async def get_store_funnel(store_id: str, db: aiosqlite.Connection) -> FunnelRes
     )
     entries, zones, billing = await cur.fetchone()
     return FunnelResponse(
-        entry_count=entries, zone_visit_count=zones,
-        billing_queue_count=billing, purchase_count=None,
+        entry_count=entries,
+        zone_visit_count=zones,
+        billing_queue_count=billing,
+        purchase_count=None,
         dropoff_percentages={
             "entry_to_zone": _safe_dropoff(entries, zones),
             "zone_to_billing": _safe_dropoff(zones, billing),

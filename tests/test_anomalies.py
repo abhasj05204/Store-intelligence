@@ -14,9 +14,16 @@ from services.api.src.app.ingestion import init_db
 from services.api.src.app.main import app
 
 
-def make_event(event_type="ENTRY", store_id="STORE_BLR_002",
-               visitor_id=None, is_staff=False, zone_id=None,
-               dwell_ms=0, queue_depth=None, session_seq=1):
+def make_event(
+    event_type="ENTRY",
+    store_id="STORE_BLR_002",
+    visitor_id=None,
+    is_staff=False,
+    zone_id=None,
+    dwell_ms=0,
+    queue_depth=None,
+    session_seq=1,
+):
     return {
         "event_id": str(uuid.uuid4()),
         "store_id": store_id,

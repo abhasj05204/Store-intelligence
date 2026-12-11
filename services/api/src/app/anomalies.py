@@ -5,13 +5,11 @@ from uuid import uuid4
 
 import aiosqlite
 
-from services.api.src.app.metrics import get_store_metrics
 from packages.contracts.src.contracts.models import AnomalyResponse, AnomalySeverity
+from services.api.src.app.metrics import get_store_metrics
 
 
-async def get_anomalies(
-    store_id: str, db: aiosqlite.Connection
-) -> list[AnomalyResponse]:
+async def get_anomalies(store_id: str, db: aiosqlite.Connection) -> list[AnomalyResponse]:
     now = datetime.now(UTC)
     anomalies: list[AnomalyResponse] = []
 

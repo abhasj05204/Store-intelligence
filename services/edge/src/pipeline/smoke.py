@@ -1,4 +1,5 @@
 """Explicit synthetic smoke test for a local development API."""
+
 from __future__ import annotations
 
 import argparse
@@ -18,7 +19,7 @@ def make_events(count: int = 20) -> list[dict]:
             "camera_id": "DEMO_ENTRY",
             "visitor_id": f"DEMO_{uuid4().hex}",
             "event_type": "ENTRY",
-            "timestamp": (now - timedelta(seconds=count-i)).isoformat(),
+            "timestamp": (now - timedelta(seconds=count - i)).isoformat(),
             "zone_id": None,
             "dwell_ms": 0,
             "is_staff": False,
@@ -31,14 +32,24 @@ def make_events(count: int = 20) -> list[dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--simulate", action="store_true", required=True,
-                        help="Explicitly opt into synthetic test data")
+    parser.add_argument(
+        "--simulate",
+        action="store_true",
+        required=True,
+        help="Explicitly opt into synthetic test data",
+    )
     parser.add_argument("--api-url", default="http://127.0.0.1:8000")
     args = parser.parse_args()
     url = urlsplit(args.api_url)
-    if (url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1", "::1"}
-            or url.username or url.password or url.path not in {"", "/"}
-            or url.query or url.fragment):
+    if (
+        url.scheme != "http"
+        or url.hostname not in {"localhost", "127.0.0.1", "::1"}
+        or url.username
+        or url.password
+        or url.path not in {"", "/"}
+        or url.query
+        or url.fragment
+    ):
         parser.error("Synthetic smoke tests are restricted to a local HTTP API.")
     events = make_events()
     request = Request(

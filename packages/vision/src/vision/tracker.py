@@ -4,6 +4,7 @@ This is not an object detector or a multi-object tracking algorithm. It must
 only receive observations from a real tracker once D10 integrates inference.
 The default entrance direction is from below the line to above the line.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -49,16 +50,24 @@ class Tracker:
         return None
 
     def update(
-        self, track_id: int, bbox: tuple[float, float, float, float],
-        conf: float, frame_w: int, frame_h: int, ts_offset_ms: float,
+        self,
+        track_id: int,
+        bbox: tuple[float, float, float, float],
+        conf: float,
+        frame_w: int,
+        frame_h: int,
+        ts_offset_ms: float,
         is_staff: bool,
     ) -> list[dict]:
         x1, y1, x2, y2 = bbox
         if (
-            frame_w <= 0 or frame_h <= 0
+            frame_w <= 0
+            or frame_h <= 0
             or not all(isfinite(v) for v in (*bbox, conf, ts_offset_ms))
-            or not 0 <= conf <= 1 or ts_offset_ms < 0
-            or x2 <= x1 or y2 <= y1
+            or not 0 <= conf <= 1
+            or ts_offset_ms < 0
+            or x2 <= x1
+            or y2 <= y1
         ):
             raise ValueError("invalid tracking observation")
         x = (x1 + x2) / (2 * frame_w)
@@ -66,7 +75,10 @@ class Tracker:
         zone = self._zone_for(x, y)
         if track_id not in self._tracks:
             self._tracks[track_id] = TrackState(
-                str(uuid4()), y, ts_offset_ms, zone,
+                str(uuid4()),
+                y,
+                ts_offset_ms,
+                zone,
             )
             # First sighting is not a confirmed crossing or a zone entry.
             return []
@@ -78,19 +90,22 @@ class Tracker:
 
         def emit(kind: str, zone_id: str | None = None, dwell: int = 0) -> None:
             state.sequence += 1
-            events.append({
-                "_ts_offset_ms": ts_offset_ms,
-                "event_type": kind,
-                "visitor_id": state.visitor_id,
-                "zone_id": zone_id,
-                "dwell_ms": dwell,
-                "is_staff": is_staff,
-                "confidence": round(conf, 4),
-                "metadata": {
-                    "queue_depth": None, "sku_zone": zone_id,
-                    "session_seq": state.sequence,
-                },
-            })
+            events.append(
+                {
+                    "_ts_offset_ms": ts_offset_ms,
+                    "event_type": kind,
+                    "visitor_id": state.visitor_id,
+                    "zone_id": zone_id,
+                    "dwell_ms": dwell,
+                    "is_staff": is_staff,
+                    "confidence": round(conf, 4),
+                    "metadata": {
+                        "queue_depth": None,
+                        "sku_zone": zone_id,
+                        "session_seq": state.sequence,
+                    },
+                }
+            )
 
         inbound = state.last_y > self.entry_line_y >= y
         outbound = state.last_y <= self.entry_line_y < y
@@ -115,8 +130,11 @@ class Tracker:
             state.last_dwell_ms = ts_offset_ms
 
         if (
-            state.entered and not outbound and zone is not None
-            and state.zone_enter_ms is not None and state.last_dwell_ms is not None
+            state.entered
+            and not outbound
+            and zone is not None
+            and state.zone_enter_ms is not None
+            and state.last_dwell_ms is not None
             and ts_offset_ms - state.last_dwell_ms >= 30_000
         ):
             emit("ZONE_DWELL", zone, int(ts_offset_ms - state.zone_enter_ms))

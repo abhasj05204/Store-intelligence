@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import aiosqlite
 
-from packages.contracts.src.contracts.models import HeatmapResponse, MetricsResponse, ZoneHeatmapEntry
+from packages.contracts.src.contracts.models import (
+    HeatmapResponse,
+    MetricsResponse,
+    ZoneHeatmapEntry,
+)
 
 
 def _safe_rate(numerator: int, denominator: int) -> float:
@@ -95,13 +99,15 @@ async def get_store_heatmap(store_id: str, db: aiosqlite.Connection) -> HeatmapR
     if not rows:
         return HeatmapResponse(zones=[])
     max_freq = max(int(row[1]) for row in rows)
-    return HeatmapResponse(zones=[
-        ZoneHeatmapEntry(
-            zone_id=zone_id,
-            visit_frequency=int(freq),
-            avg_dwell_ms=float(avg_dwell or 0),
-            normalized_score=round(int(freq) / max_freq * 100, 2),
-            data_confidence=int(freq) >= 5 and float(avg_confidence or 0) >= 0.5,
-        )
-        for zone_id, freq, avg_dwell, avg_confidence in rows
-    ])
+    return HeatmapResponse(
+        zones=[
+            ZoneHeatmapEntry(
+                zone_id=zone_id,
+                visit_frequency=int(freq),
+                avg_dwell_ms=float(avg_dwell or 0),
+                normalized_score=round(int(freq) / max_freq * 100, 2),
+                data_confidence=int(freq) >= 5 and float(avg_confidence or 0) >= 0.5,
+            )
+            for zone_id, freq, avg_dwell, avg_confidence in rows
+        ]
+    )

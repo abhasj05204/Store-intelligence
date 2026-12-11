@@ -21,9 +21,7 @@ async def get_health(db: aiosqlite.Connection) -> HealthResponse:
     )
     rows = await cur.fetchall()
 
-    last_event_per_store: dict[str, datetime] = {
-        row[0]: _parse_ts(row[1]) for row in rows
-    }
+    last_event_per_store: dict[str, datetime] = {row[0]: _parse_ts(row[1]) for row in rows}
 
     stale_feeds: list[str] = []
     cur = await db.execute(

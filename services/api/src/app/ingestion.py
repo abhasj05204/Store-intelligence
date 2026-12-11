@@ -23,6 +23,7 @@ def _default_db_path() -> str:
         raise ValueError("Unsupported DATABASE_URL: prototype requires SQLite")
     return os.environ.get("STORE_INTEL_DB", "store_intelligence.db")
 
+
 _CREATE_EVENTS = """
 CREATE TABLE IF NOT EXISTS events (
     event_id TEXT PRIMARY KEY,
@@ -100,9 +101,7 @@ async def init_db(db_path: str | None = None) -> None:
         os.makedirs(parent, exist_ok=True)
     async with aiosqlite.connect(path) as db:
         await db.execute("PRAGMA foreign_keys = ON;")
-        await db.executescript(
-            _CREATE_EVENTS + _CREATE_SESSIONS + _CREATE_POS + _CREATE_INDEXES
-        )
+        await db.executescript(_CREATE_EVENTS + _CREATE_SESSIONS + _CREATE_POS + _CREATE_INDEXES)
         await db.commit()
 
 
