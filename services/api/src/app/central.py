@@ -24,6 +24,7 @@ from packages.contracts.src.contracts.business import (
     ObservedMetrics,
     SaleRecord,
 )
+from services.api.src.app.db.coverage import RecordedCoverage, recorded_coverage
 from services.api.src.app.db.engine import postgres_engine
 from services.api.src.app.db.retail import (
     InvalidCamera,
@@ -504,6 +505,26 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
                 .all()
             )
         return [dict(row) for row in rows]
+
+    @app.get(
+        "/api/v1/organizations/{tenant_id}/stores/{store_id}/recorded-coverage",
+        response_model=RecordedCoverage,
+    )
+    async def coverage(
+        tenant_id: UUID,
+        store_id: UUID,
+        start: AwareDatetime,
+        end: AwareDatetime,
+        identity: Identity = identity_dependency,
+    ) -> RecordedCoverage:
+        try:
+            async with engine.connect() as conn:
+                await authorize(conn, identity, tenant_id, store_id=store_id)
+                return await recorded_coverage(conn, tenant_id, store_id, start, end)
+        except MissingStore as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get(
         "/api/v1/organizations/{tenant_id}/stores/{store_id}/metrics",
