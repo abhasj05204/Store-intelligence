@@ -1,0 +1,52 @@
+name: Pinned model smoke test
+on:
+  push:
+    branches: [main, 'dev/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  vision:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vision_ci
+          POSTGRES_PASSWORD: vision_ci_password
+          POSTGRES_DB: vision_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vision_ci -d vision_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTGRES_URL: postgresql+asyncpg://vision_ci:vision_ci_password@127.0.0.1:5432/vision_ci
+      TEST_POSTGRES_URL: postgresql+asyncpg://vision_ci:vision_ci_password@127.0.0.1:5432/vision_ci
+      TEST_WORKER_POSTGRES_URL: postgresql+asyncpg://vision_worker:ci_worker_password@127.0.0.1:5432/vision_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.10.0
+      - run: uv sync --locked --group vision
+      - run: uv run --locked --group vision pip-audit --local
+      - run: uv run --locked --group vision alembic upgrade head
+      - name: Provision restricted worker login
+        run: |
+          docker exec -i ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U vision_ci -d vision_ci < infra/postgres/worker-role.sql
+          docker exec ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U vision_ci -d vision_ci -c "CREATE ROLE vision_worker LOGIN PASSWORD 'ci_worker_password' IN ROLE retail_worker"
+      - name: Fetch and verify the pinned official checkpoint
+        run: |
+          curl --fail --location --retry 2 --max-time 120 \
+            https://media.githubusercontent.com/media/opencv/opencv_zoo/0b263e423d012606b83d1f81238d11c177da2b9c/models/object_detection_yolox/object_detection_yolox_2022nov.onnx \
+            -o /tmp/yolox.onnx
+          echo "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063  /tmp/yolox.onnx" | sha256sum --check
+      - name: Run real inference on generated blank footage
+        env:
+          VISION_MODEL_PATH: /tmp/yolox.onnx
+        run: uv run --locked --group vision python -m pytest -q tests/test_vision_baseline.py tests/test_bytetrack.py tests/test_video_jobs.py

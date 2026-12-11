@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.emit import emit_batch, emit_event
-from pipeline.tracker import Tracker
+from packages.vision.src.vision.emit import emit_batch, emit_event
+from packages.vision.src.vision.tracker import Tracker
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 STORE = "STORE_BLR_002"
-CAM   = "CAM_ENTRY_01"
+CAM = "CAM_ENTRY_01"
 
 
 def _base_event(**overrides) -> dict:
@@ -45,6 +45,7 @@ def _bbox_at(cx_frac: float, cy_frac: float, fw: int = 1920, fh: int = 1080):
 
 # ── emit_event tests ──────────────────────────────────────────────────────────
 
+
 class TestEmitEvent:
     def test_valid_event_written(self, tmp_path):
         out = str(tmp_path / "events.jsonl")
@@ -58,7 +59,7 @@ class TestEmitEvent:
     def test_invalid_event_rejected(self, tmp_path):
         out = str(tmp_path / "events.jsonl")
         bad = _base_event()
-        bad["confidence"] = 2.5          # violates ge=0 le=1
+        bad["confidence"] = 2.5  # violates ge=0 le=1
         result = emit_event(bad, out)
         assert result is False
         assert not Path(out).exists()
@@ -80,7 +81,7 @@ class TestEmitEvent:
     def test_emit_batch_partial_failure(self, tmp_path):
         out = str(tmp_path / "events.jsonl")
         good = _base_event()
-        bad  = _base_event()
+        bad = _base_event()
         bad["confidence"] = -1.0
         result = emit_batch([good, bad], out)
         assert result["accepted"] == 1
