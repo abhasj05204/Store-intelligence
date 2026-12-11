@@ -9,6 +9,23 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: store_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd 'pg_isready -U ci_user -d store_ci'
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTGRES_URL: postgresql+asyncpg://ci_user:ci_password@127.0.0.1:5432/store_ci
+      TEST_POSTGRES_URL: postgresql+asyncpg://ci_user:ci_password@127.0.0.1:5432/store_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,6 +40,12 @@ jobs:
       - run: uv run --locked ruff format --check services packages tests
       - run: uv run --locked mypy services packages
       - run: uv run --locked python -m compileall -q services packages tests
+      - name: Verify reversible PostgreSQL migrations
+        run: |
+          uv run --locked alembic upgrade head
+          uv run --locked alembic check
+          uv run --locked alembic downgrade base
+          uv run --locked alembic upgrade head
       - run: uv run --locked python -m pytest -q
       - run: uv run --locked pip-audit --local
       - run: docker build -t store-intelligence:ci .
