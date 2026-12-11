@@ -10,8 +10,8 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from app.ingestion import init_db
-from app.main import app
+from services.api.src.app.ingestion import init_db
+from services.api.src.app.main import app
 
 
 def make_event(

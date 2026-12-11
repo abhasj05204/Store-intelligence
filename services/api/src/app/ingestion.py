@@ -9,7 +9,7 @@ from typing import Any
 
 import aiosqlite
 
-from app.models import EventType, StoreEvent
+from packages.contracts.src.contracts.models import EventType, StoreEvent
 
 MAX_INGEST_BATCH = 500
 

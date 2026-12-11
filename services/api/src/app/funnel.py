@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import aiosqlite
 
-from app.models import FunnelResponse
+from packages.contracts.src.contracts.models import FunnelResponse
 
 
 def _safe_dropoff(from_count: int, to_count: int) -> float:

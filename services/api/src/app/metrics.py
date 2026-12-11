@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import aiosqlite
 
-from app.models import HeatmapResponse, MetricsResponse, ZoneHeatmapEntry
+from packages.contracts.src.contracts.models import HeatmapResponse, MetricsResponse, ZoneHeatmapEntry
 
 
 def _safe_rate(numerator: int, denominator: int) -> float:

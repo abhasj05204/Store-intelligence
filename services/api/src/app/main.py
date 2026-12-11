@@ -10,12 +10,12 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.anomalies import get_anomalies
-from app.funnel import get_store_funnel
-from app.health import get_health
-from app.ingestion import get_db, ingest_events, init_db
-from app.metrics import get_store_heatmap, get_store_metrics
-from app.models import (
+from services.api.src.app.anomalies import get_anomalies
+from services.api.src.app.funnel import get_store_funnel
+from services.api.src.app.health import get_health
+from services.api.src.app.ingestion import get_db, ingest_events, init_db
+from services.api.src.app.metrics import get_store_heatmap, get_store_metrics
+from packages.contracts.src.contracts.models import (
     AnomalyResponse,
     FunnelResponse,
     HealthResponse,

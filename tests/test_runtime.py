@@ -3,9 +3,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.models import StoreEvent
-from pipeline.detect import process_video
-from pipeline.smoke import make_events
+from packages.contracts.src.contracts.models import StoreEvent
+from services.edge.src.pipeline.detect import process_video
+from services.edge.src.pipeline.smoke import make_events
 
 
 def test_synthetic_events_validate_and_are_namespaced():

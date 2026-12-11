@@ -4,7 +4,7 @@ import json
 
 from pydantic import ValidationError
 
-from app.models import StoreEvent
+from packages.contracts.src.contracts.models import StoreEvent
 
 
 def emit_event(event_dict: dict, output_path: str) -> bool:

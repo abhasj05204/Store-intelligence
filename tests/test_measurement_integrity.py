@@ -8,11 +8,11 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 
-from app.anomalies import get_anomalies
-from app.funnel import get_store_funnel
-from app.ingestion import get_db, ingest_events, init_db
-from app.metrics import get_store_heatmap, get_store_metrics
-from app.models import StoreEvent
+from services.api.src.app.anomalies import get_anomalies
+from services.api.src.app.funnel import get_store_funnel
+from services.api.src.app.ingestion import get_db, ingest_events, init_db
+from services.api.src.app.metrics import get_store_heatmap, get_store_metrics
+from packages.contracts.src.contracts.models import StoreEvent
 
 
 def event(kind="ENTRY", visitor="v1", at=None, **extra):

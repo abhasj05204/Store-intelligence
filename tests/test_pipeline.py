@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.emit import emit_batch, emit_event
-from pipeline.tracker import Tracker
+from packages.vision.src.vision.emit import emit_batch, emit_event
+from packages.vision.src.vision.tracker import Tracker
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

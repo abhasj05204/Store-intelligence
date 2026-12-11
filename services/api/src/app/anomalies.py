@@ -5,8 +5,8 @@ from uuid import uuid4
 
 import aiosqlite
 
-from app.metrics import get_store_metrics
-from app.models import AnomalyResponse, AnomalySeverity
+from services.api.src.app.metrics import get_store_metrics
+from packages.contracts.src.contracts.models import AnomalyResponse, AnomalySeverity
 
 
 async def get_anomalies(

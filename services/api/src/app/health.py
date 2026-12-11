@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import aiosqlite
 
-from app.models import HealthResponse
+from packages.contracts.src.contracts.models import HealthResponse
 
 
 def _parse_ts(value: str) -> datetime:
