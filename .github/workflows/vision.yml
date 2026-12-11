@@ -1,0 +1,29 @@
+name: Pinned model smoke test
+on:
+  push:
+    branches: [main, 'dev/**']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  vision:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.10.0
+      - run: uv sync --locked --group vision
+      - run: uv run --locked --group vision pip-audit --local
+      - name: Fetch and verify the pinned official checkpoint
+        run: |
+          curl --fail --location --retry 2 --max-time 120 \
+            https://media.githubusercontent.com/media/opencv/opencv_zoo/0b263e423d012606b83d1f81238d11c177da2b9c/models/object_detection_yolox/object_detection_yolox_2022nov.onnx \
+            -o /tmp/yolox.onnx
+          echo "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063  /tmp/yolox.onnx" | sha256sum --check
+      - name: Run real inference on generated blank footage
+        env:
+          VISION_MODEL_PATH: /tmp/yolox.onnx
+        run: uv run --locked --group vision python -m pytest -q tests/test_vision_baseline.py
