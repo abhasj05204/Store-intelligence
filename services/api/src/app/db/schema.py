@@ -137,7 +137,11 @@ video_jobs = Table(
         name="fk_video_job_camera",
     ),
     UniqueConstraint(
-        "tenant_id", "store_id", "camera_id", "clip_sha256", "clip_start",
+        "tenant_id",
+        "store_id",
+        "camera_id",
+        "clip_sha256",
+        "clip_start",
         name="uq_video_job_clip",
     ),
     CheckConstraint("entry_line_y > 0 AND entry_line_y < 1", name="ck_video_job_line"),

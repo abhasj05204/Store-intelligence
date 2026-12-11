@@ -86,7 +86,9 @@ async def test_job_deduplication_concurrent_claim_and_atomic_completion(queue_db
             await complete(conn, job, [event], 10)
             raise RuntimeError("simulated crash")
     async with engine.begin() as conn:
-        assert (await conn.execute(select(func.count()).select_from(detection_events))).scalar_one() == 0
+        assert (
+            await conn.execute(select(func.count()).select_from(detection_events))
+        ).scalar_one() == 0
         await complete(conn, job, [event], 10)
     async with engine.begin() as conn:
         with pytest.raises(LeaseLost):
@@ -97,9 +99,9 @@ async def test_job_deduplication_concurrent_claim_and_atomic_completion(queue_db
         assert state == "succeeded"
         assert (
             await conn.execute(
-                select(func.count()).select_from(detection_events).where(
-                    detection_events.c.tenant_id == tenant
-                )
+                select(func.count())
+                .select_from(detection_events)
+                .where(detection_events.c.tenant_id == tenant)
             )
         ).scalar_one() == 1
 

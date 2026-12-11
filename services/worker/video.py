@@ -17,7 +17,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from packages.contracts.src.contracts.business import Observation
-
 from services.api.src.app.db.engine import postgres_engine
 from services.api.src.app.db.video_jobs import (
     ClaimedJob,
@@ -187,7 +186,9 @@ async def work(args: argparse.Namespace) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--spool", type=Path, default=Path(os.environ.get("VIDEO_SPOOL", "data/clips")))
+    parser.add_argument(
+        "--spool", type=Path, default=Path(os.environ.get("VIDEO_SPOOL", "data/clips"))
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     add = commands.add_parser("register")
     add.add_argument("--input", type=Path, required=True)
