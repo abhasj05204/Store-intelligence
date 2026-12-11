@@ -1,0 +1,32 @@
+# Central API development
+
+Start the central API only after migrating a disposable PostgreSQL database
+and configuring an approved OIDC access-token issuer. No default credentials,
+development token or unauthenticated fallback are accepted by this API.
+
+```bash
+uv run --locked alembic upgrade head
+uv run --locked uvicorn services.api.src.app.central:create_central_app --factory --host 127.0.0.1 --port 8001
+```
+
+Required environment: POSTGRES_URL, OIDC_ISSUER, OIDC_AUDIENCE, OIDC_JWKS_URL.
+Access tokens must be RS256 signed, include issuer, audience, subject,
+expiration and issued-at claims. Configure the provider to issue access
+tokens with the intended API audience; provider-specific claims and
+integration testing are still required. Bootstrap organization and owner
+membership through a trusted database administrator; public onboarding
+and user invitations are not implemented.
+
+The API scopes every business operation to an explicit tenant membership
+and store. Owner/admin can create stores, cameras and import sales;
+operators can ingest observations; viewers can read authorized data.
+Cross-tenant reference constraints enforce relational integrity, not RLS.
+Store-level user assignments, RLS policy, device credentials and full
+security testing remain open. No raw footage, passwords, or personal
+identifiers should be submitted.
+
+Metrics are based on supplied observations and sales records over a
+half-open UTC interval (up to 31 days). Exact INR minor units, refund
+records and replay protection are supported. Transaction-to-visit ratio
+is not individual shopper conversion; data coverage is not yet verified.
+The older SQLite API remains a separate local-only prototype.
