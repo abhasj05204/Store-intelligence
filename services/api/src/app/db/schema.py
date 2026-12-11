@@ -153,3 +153,25 @@ video_jobs = Table(
     Index("ix_video_jobs_claim", "status", "created_at"),
     Index("ix_video_jobs_tenant_store", "tenant_id", "store_id", "created_at"),
 )
+
+
+store_assignments = Table(
+    "store_assignments",
+    metadata,
+    Column("tenant_id", Uuid(), primary_key=True),
+    Column("store_id", Uuid(), primary_key=True),
+    Column("issuer", String(512), primary_key=True),
+    Column("subject", String(255), primary_key=True),
+    ForeignKeyConstraint(
+        ["tenant_id", "store_id"],
+        ["stores.tenant_id", "stores.store_id"],
+        name="fk_assignment_store",
+        ondelete="CASCADE",
+    ),
+    ForeignKeyConstraint(
+        ["tenant_id", "issuer", "subject"],
+        ["memberships.tenant_id", "memberships.issuer", "memberships.subject"],
+        name="fk_assignment_membership",
+        ondelete="CASCADE",
+    ),
+)
