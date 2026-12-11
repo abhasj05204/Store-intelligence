@@ -44,7 +44,11 @@ from services.api.src.app.db.schema import (
     video_jobs,
 )
 from services.api.src.app.sales_csv import MAX_CSV_BYTES, parse_sales_csv
-from services.api.src.app.security.db_scope import identity_scope, require_restricted_role, tenant_scope
+from services.api.src.app.security.db_scope import (
+    identity_scope,
+    require_restricted_role,
+    tenant_scope,
+)
 from services.api.src.app.security.oidc import Identity, OIDCVerifier, TokenVerifier
 
 ADMIN_ROLES = frozenset({"owner", "admin"})
@@ -337,14 +341,21 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             if camera.scalar_one_or_none() is None:
                 raise HTTPException(status_code=404, detail="camera not found")
             rows = (
-                await conn.execute(
-                    select(camera_calibrations).where(
-                        camera_calibrations.c.tenant_id == tenant_id,
-                        camera_calibrations.c.store_id == store_id,
-                        camera_calibrations.c.camera_id == camera_id,
-                    ).order_by(camera_calibrations.c.created_at.desc()).limit(100)
+                (
+                    await conn.execute(
+                        select(camera_calibrations)
+                        .where(
+                            camera_calibrations.c.tenant_id == tenant_id,
+                            camera_calibrations.c.store_id == store_id,
+                            camera_calibrations.c.camera_id == camera_id,
+                        )
+                        .order_by(camera_calibrations.c.created_at.desc())
+                        .limit(100)
+                    )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
         return [dict(row) for row in rows]
 
     @app.post(

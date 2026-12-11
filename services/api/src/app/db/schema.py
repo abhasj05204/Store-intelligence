@@ -160,8 +160,12 @@ video_jobs = Table(
     ),
     ForeignKeyConstraint(
         ["tenant_id", "store_id", "camera_id", "calibration_id"],
-        ["camera_calibrations.tenant_id", "camera_calibrations.store_id",
-         "camera_calibrations.camera_id", "camera_calibrations.calibration_id"],
+        [
+            "camera_calibrations.tenant_id",
+            "camera_calibrations.store_id",
+            "camera_calibrations.camera_id",
+            "camera_calibrations.calibration_id",
+        ],
         name="fk_video_job_calibration",
     ),
     CheckConstraint("inbound_direction IN ('up', 'down')", name="ck_video_job_direction"),

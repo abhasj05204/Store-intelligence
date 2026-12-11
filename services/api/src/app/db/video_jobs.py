@@ -69,8 +69,9 @@ async def enqueue(
     if calibration_id is not None:
         calibration = (
             await conn.execute(
-                select(camera_calibrations.c.entry_line_y, camera_calibrations.c.inbound_direction)
-                .where(
+                select(
+                    camera_calibrations.c.entry_line_y, camera_calibrations.c.inbound_direction
+                ).where(
                     camera_calibrations.c.tenant_id == tenant_id,
                     camera_calibrations.c.store_id == store_id,
                     camera_calibrations.c.camera_id == camera_id,
@@ -108,7 +109,9 @@ async def enqueue(
         return job_id
     row = (
         await conn.execute(
-            select(video_jobs.c.job_id, video_jobs.c.entry_line_y, video_jobs.c.calibration_id).where(
+            select(
+                video_jobs.c.job_id, video_jobs.c.entry_line_y, video_jobs.c.calibration_id
+            ).where(
                 video_jobs.c.tenant_id == tenant_id,
                 video_jobs.c.store_id == store_id,
                 video_jobs.c.camera_id == camera_id,

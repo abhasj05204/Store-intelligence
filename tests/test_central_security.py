@@ -240,7 +240,9 @@ async def test_calibration_versions_require_admin(central_db):
     endpoint = f"{store_path}/cameras/{camera.json()['camera_id']}/calibrations"
     payload = {"entry_line_y": 0.6, "inbound_direction": "down"}
     assert (await client.post(endpoint, headers=viewer, json=payload)).status_code == 403
-    assert (await client.post(endpoint, headers=owner, json={**payload, "entry_line_y": 1.5})).status_code == 422
+    assert (
+        await client.post(endpoint, headers=owner, json={**payload, "entry_line_y": 1.5})
+    ).status_code == 422
     first = await client.post(endpoint, headers=owner, json=payload)
     second = await client.post(endpoint, headers=owner, json={**payload, "entry_line_y": 0.4})
     assert first.status_code == second.status_code == 201

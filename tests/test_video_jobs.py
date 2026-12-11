@@ -52,7 +52,14 @@ async def queue_db():
         yield engine, tenant, store, camera
     finally:
         async with engine.begin() as conn:
-            for table in (video_jobs, detection_events, camera_calibrations, cameras, stores, organizations):
+            for table in (
+                video_jobs,
+                detection_events,
+                camera_calibrations,
+                cameras,
+                stores,
+                organizations,
+            ):
                 await conn.execute(delete(table).where(table.c.tenant_id == tenant))
         await engine.dispose()
 
@@ -144,13 +151,21 @@ async def test_job_retains_selected_calibration(queue_db):
     async with engine.begin() as conn:
         await conn.execute(
             insert(camera_calibrations).values(
-                tenant_id=tenant, store_id=store, camera_id=camera,
-                calibration_id=calibration, entry_line_y=0.4, inbound_direction="down",
+                tenant_id=tenant,
+                store_id=store,
+                camera_id=camera,
+                calibration_id=calibration,
+                entry_line_y=0.4,
+                inbound_direction="down",
             )
         )
         with pytest.raises(ValueError, match="does not belong"):
-            await enqueue(conn, tenant, store, camera, DIGEST, datetime.now(UTC), calibration_id=uuid4())
-        await enqueue(conn, tenant, store, camera, DIGEST, datetime.now(UTC), calibration_id=calibration)
+            await enqueue(
+                conn, tenant, store, camera, DIGEST, datetime.now(UTC), calibration_id=uuid4()
+            )
+        await enqueue(
+            conn, tenant, store, camera, DIGEST, datetime.now(UTC), calibration_id=calibration
+        )
         job = await claim(conn)
         assert job is not None
         assert job.calibration_id == calibration
@@ -182,8 +197,10 @@ async def test_real_model_worker_publishes_success(queue_db, tmp_path):
     assert not await work_once(engine, spool, Path(model))
     async with engine.connect() as conn:
         row = (
-            await conn.execute(select(video_jobs).where(video_jobs.c.job_id == job_id))
-        ).mappings().one()
+            (await conn.execute(select(video_jobs).where(video_jobs.c.job_id == job_id)))
+            .mappings()
+            .one()
+        )
         assert row["status"] == "succeeded"
         assert row["frames_processed"] == 3
         assert row["events_emitted"] == 0
