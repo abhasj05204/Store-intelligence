@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
-from unittest.mock import patch
 import uuid
 from datetime import datetime, timezone
 
@@ -35,11 +34,13 @@ def make_event(event_type="ENTRY", store_id="STORE_BLR_002",
     }
 
 
-@pytest.fixture(autouse=True)
-async def setup_db():
-    with patch("app.ingestion.DB_PATH", ":memory:"):
-        await init_db()
-        yield
+@pytest_asyncio.fixture(autouse=True)
+async def setup_db(tmp_path, monkeypatch):
+    # A separate file is required because the API opens fresh connections.
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("STORE_INTEL_DB", str(tmp_path / "test.db"))
+    await init_db()
+    yield
 
 
 @pytest_asyncio.fixture
