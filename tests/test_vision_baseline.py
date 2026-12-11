@@ -39,8 +39,13 @@ def test_pinned_model_on_generated_clip(tmp_path):
     finally:
         writer.release()
     result = process_video(
-        video, Path(model), uuid4(), tmp_path / "observations.jsonl",
-        datetime.now(UTC), 0.5, authorized=True,
+        video,
+        Path(model),
+        uuid4(),
+        tmp_path / "observations.jsonl",
+        datetime.now(UTC),
+        0.5,
+        authorized=True,
     )
     assert result == {"frames_processed": 3, "events": 0}
     assert (tmp_path / "observations.jsonl").read_text() == ""

@@ -25,7 +25,12 @@ def test_real_inference_requires_explicit_permission(tmp_path):
     output = tmp_path / "events.jsonl"
     with pytest.raises(PermissionError):
         process_video(
-            tmp_path / "missing.mp4", tmp_path / "model.onnx", uuid4(), output,
-            datetime.now(UTC), 0.5, authorized=False,
+            tmp_path / "missing.mp4",
+            tmp_path / "model.onnx",
+            uuid4(),
+            output,
+            datetime.now(UTC),
+            0.5,
+            authorized=False,
         )
     assert not output.exists()

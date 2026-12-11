@@ -78,15 +78,15 @@ class PersonDetector:
         xy = (pred[valid, :2] + self.grid[valid]) * self.stride[valid]
         wh = np.exp(np.clip(pred[valid, 2:4], -20, 20)) * self.stride[valid]
         boxes = np.concatenate((xy - wh / 2, wh), axis=1)
-        keep = cv2.dnn.NMSBoxes(
-            boxes.tolist(), scores[valid].tolist(), self.threshold, 0.45
-        )
+        keep = cv2.dnn.NMSBoxes(boxes.tolist(), scores[valid].tolist(), self.threshold, 0.45)
         detections = []
         for index in np.asarray(keep).reshape(-1):
             x, y, w, h = boxes[int(index)] / scale
             clipped = (
-                max(0.0, float(x)), max(0.0, float(y)),
-                min(float(width), float(x + w)), min(float(height), float(y + h)),
+                max(0.0, float(x)),
+                max(0.0, float(y)),
+                min(float(width), float(x + w)),
+                min(float(height), float(y + h)),
             )
             if clipped[2] > clipped[0] and clipped[3] > clipped[1]:
                 detections.append(Detection(clipped, float(scores[valid[int(index)]])))

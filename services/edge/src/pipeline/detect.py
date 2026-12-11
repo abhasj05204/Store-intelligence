@@ -68,16 +68,25 @@ def process_video(
                 tracker.retain_tracks(set(observations))
                 for track_id, detection in observations.items():
                     for row in tracker.update(
-                        track_id, detection.bbox, detection.confidence,
-                        frame.shape[1], frame.shape[0], offset * 1000, False,
+                        track_id,
+                        detection.bbox,
+                        detection.confidence,
+                        frame.shape[1],
+                        frame.shape[0],
+                        offset * 1000,
+                        False,
                     ):
                         event = Observation.model_validate(
                             {
-                                "event_id": uuid4(), "camera_id": camera_id,
-                                "visitor_id": row["visitor_id"], "event_type": row["event_type"],
+                                "event_id": uuid4(),
+                                "camera_id": camera_id,
+                                "visitor_id": row["visitor_id"],
+                                "event_type": row["event_type"],
                                 "observed_at": clip_start + timedelta(seconds=offset),
-                                "zone_id": row["zone_id"], "dwell_ms": row["dwell_ms"],
-                                "confidence": row["confidence"], "is_staff": False,
+                                "zone_id": row["zone_id"],
+                                "dwell_ms": row["dwell_ms"],
+                                "confidence": row["confidence"],
+                                "is_staff": False,
                             }
                         )
                         stream.write(event.model_dump_json() + "\n")
@@ -109,8 +118,13 @@ def main() -> None:
     parser.add_argument("--authorized", action="store_true", required=True)
     args = parser.parse_args()
     result = process_video(
-        args.input, args.model, args.camera, args.output, args.clip_start,
-        args.entry_line_y, authorized=args.authorized,
+        args.input,
+        args.model,
+        args.camera,
+        args.output,
+        args.clip_start,
+        args.entry_line_y,
+        authorized=args.authorized,
     )
     print(result)
 
