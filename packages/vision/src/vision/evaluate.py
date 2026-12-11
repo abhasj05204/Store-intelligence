@@ -6,6 +6,7 @@ import argparse
 import csv
 import json
 from collections import defaultdict
+from itertools import pairwise
 from pathlib import Path
 from uuid import UUID
 
@@ -107,7 +108,7 @@ def evaluate(windows: list[TruthWindow], observations: list[Observation]) -> Eva
     cameras = []
     for camera, intervals in sorted(grouped.items()):
         intervals.sort(key=lambda item: item.start)
-        for previous, following in zip(intervals, intervals[1:], strict=False):
+        for previous, following in pairwise(intervals):
             if previous.end > following.start:
                 raise ValueError("ground truth windows overlap for one camera")
         events = sorted(by_camera[camera], key=lambda event: event.observed_at)
@@ -129,7 +130,9 @@ def evaluate(windows: list[TruthWindow], observations: list[Observation]) -> Eva
             exits.append((window.exits, count_exit))
         outside += len(events) - position
         cameras.append(
-            CameraScore(camera_id=camera, windows=len(intervals), entries=score(entries), exits=score(exits))
+            CameraScore(
+                camera_id=camera, windows=len(intervals), entries=score(entries), exits=score(exits)
+            )
         )
         all_entries.extend(entries)
         all_exits.extend(exits)
@@ -137,10 +140,10 @@ def evaluate(windows: list[TruthWindow], observations: list[Observation]) -> Eva
     exit_score = score(all_exits)
     # This is only the numerical target on the supplied data. Neither
     # representativeness nor observation coverage is inferred by this tool.
-    within = all(
-        result.wape is not None and result.wape <= 0.05
-        for result in (entry_score, exit_score)
-    ) and outside == 0
+    within = (
+        all(result.wape is not None and result.wape <= 0.05 for result in (entry_score, exit_score))
+        and outside == 0
+    )
     return EvaluationReport(
         windows=len(windows),
         entries=entry_score,

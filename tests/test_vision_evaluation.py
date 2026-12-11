@@ -23,9 +23,13 @@ def window(camera, offset, entries=0, exits=0):
 
 def event(camera, offset, kind="ENTRY", staff=False):
     return Observation(
-        event_id=uuid4(), camera_id=camera, visitor_id="temporary",
-        event_type=kind, observed_at=START + timedelta(seconds=offset),
-        is_staff=staff, confidence=0.9,
+        event_id=uuid4(),
+        camera_id=camera,
+        visitor_id="temporary",
+        event_type=kind,
+        observed_at=START + timedelta(seconds=offset),
+        is_staff=staff,
+        confidence=0.9,
     )
 
 
