@@ -20,14 +20,16 @@ uv run --locked mypy services packages
 
 For the central API, use an explicitly configured disposable PostgreSQL
 database, run Alembic migrations, and configure an approved OIDC access-token
-issuer. See [central API guide](docs/CENTRAL_API.md) for owner bootstrap and
-startup. Never point tests at customer data.
+issuer. Use the [restricted API database role](docs/DATABASE_SECURITY.md).
+See [central API guide](docs/CENTRAL_API.md) for owner bootstrap and startup. Never point tests at customer data.
 
 For local video inference, install the optional vision dependencies and
 obtain the pinned model from the official source described in the
 [vision baseline](docs/VISION_BASELINE.md). No model weights or raw footage
 are stored in Git. Process only authorized clips. A generated blank clip
-passes the model smoke test, not the retail accuracy requirement.
+is used to smoke-test the model and [durable local video worker](docs/VIDEO_JOBS.md),
+not the retail accuracy requirement. Configure a [camera calibration](docs/CALIBRATION.md)
+before evaluating authorized footage.
 
 For the web console, see [apps/web](apps/web/README.md). The console
 uses an externally issued token held in memory; no production login or
@@ -48,8 +50,9 @@ analytics. See [foundation audit](docs/FOUNDATION_AUDIT.md) and
 
 ## Release limits
 
-Store-level permissions, PostgreSQL RLS, real provider integration,
-camera calibration, durable video jobs, validated multi-object tracking,
-coverage/staff exclusion, actual retail accuracy, full web sign-in and
-browser E2E tests remain open. No pricing, customer pilot, real data,
+API store assignments, tenant RLS, versioned horizontal calibration and a
+private local job queue are implemented. Restricted worker credentials,
+real provider integration, production upload/retention, actual camera
+accuracy and coverage, staff exclusion, web sign-in and browser E2E
+validation remain open. No pricing, customer pilot, real data,
 commercial license approval or production deployment is claimed.

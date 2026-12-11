@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -23,6 +24,7 @@ from services.api.src.app.db.schema import (
     video_jobs,
 )
 from services.api.src.app.db.video_jobs import LeaseLost, claim, complete, enqueue, fail
+from services.worker.video import stage_clip, work_once
 
 DIGEST = "a" * 64
 
@@ -154,3 +156,34 @@ async def test_job_retains_selected_calibration(queue_db):
         assert job.calibration_id == calibration
         assert job.entry_line_y == 0.4
         assert job.inbound_direction == "down"
+
+
+@pytest.mark.asyncio
+async def test_real_model_worker_publishes_success(queue_db, tmp_path):
+    model = os.environ.get("VISION_MODEL_PATH")
+    if not model:
+        pytest.skip("requires pinned model")
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    engine, tenant, store, camera = queue_db
+    clip = tmp_path / "empty.avi"
+    writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"MJPG"), 5, (320, 240))
+    assert writer.isOpened()
+    try:
+        for _ in range(3):
+            writer.write(np.zeros((240, 320, 3), dtype=np.uint8))
+    finally:
+        writer.release()
+    spool = tmp_path / "spool"
+    digest = stage_clip(clip, spool)
+    async with engine.begin() as conn:
+        job_id = await enqueue(conn, tenant, store, camera, digest, datetime.now(UTC), 0.5)
+    assert await work_once(engine, spool, Path(model))
+    assert not await work_once(engine, spool, Path(model))
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(select(video_jobs).where(video_jobs.c.job_id == job_id))
+        ).mappings().one()
+        assert row["status"] == "succeeded"
+        assert row["frames_processed"] == 3
+        assert row["events_emitted"] == 0
