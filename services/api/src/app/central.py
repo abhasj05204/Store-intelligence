@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import insert, select, text
@@ -88,9 +88,10 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
 
     app = FastAPI(title="Store Intelligence Central API", version="0.1.0", lifespan=lifespan)
     bearer = HTTPBearer(auto_error=False)
+    bearer_dependency = Depends(bearer)
 
     def current_identity(
-        credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+        credentials: HTTPAuthorizationCredentials | None = bearer_dependency,
     ) -> Identity:
         if credentials is None or credentials.scheme.lower() != "bearer":
             raise HTTPException(
@@ -105,6 +106,8 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
                 headers={"WWW-Authenticate": "Bearer"},
             ) from exc
 
+    identity_dependency = Depends(current_identity)
+
     @app.get("/health/ready")
     async def ready() -> dict[str, str]:
         async with engine.connect() as conn:
@@ -112,7 +115,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/api/v1/organizations")
-    async def my_organizations(identity: Identity = Depends(current_identity)):
+    async def my_organizations(identity: Identity = identity_dependency):
         async with engine.connect() as conn:
             rows = (
                 await conn.execute(
@@ -128,7 +131,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
         return [dict(row) for row in rows]
 
     @app.get("/api/v1/organizations/{tenant_id}/stores")
-    async def list_stores(tenant_id: UUID, identity: Identity = Depends(current_identity)):
+    async def list_stores(tenant_id: UUID, identity: Identity = identity_dependency):
         async with engine.connect() as conn:
             await authorize(conn, identity, tenant_id)
             rows = (
@@ -142,7 +145,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
 
     @app.post("/api/v1/organizations/{tenant_id}/stores", status_code=201)
     async def create_store(
-        tenant_id: UUID, payload: StoreInput, identity: Identity = Depends(current_identity),
+        tenant_id: UUID, payload: StoreInput, identity: Identity = identity_dependency,
     ):
         async with engine.begin() as conn:
             await authorize(conn, identity, tenant_id, ADMIN_ROLES)
@@ -158,7 +161,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
 
     @app.get("/api/v1/organizations/{tenant_id}/stores/{store_id}/cameras")
     async def list_cameras(
-        tenant_id: UUID, store_id: UUID, identity: Identity = Depends(current_identity),
+        tenant_id: UUID, store_id: UUID, identity: Identity = identity_dependency,
     ):
         async with engine.connect() as conn:
             await authorize(conn, identity, tenant_id)
@@ -176,7 +179,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     @app.post("/api/v1/organizations/{tenant_id}/stores/{store_id}/cameras", status_code=201)
     async def create_camera(
         tenant_id: UUID, store_id: UUID, payload: CameraInput,
-        identity: Identity = Depends(current_identity),
+        identity: Identity = identity_dependency,
     ):
         async with engine.begin() as conn:
             await authorize(conn, identity, tenant_id, ADMIN_ROLES)
@@ -193,7 +196,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     @app.post("/api/v1/organizations/{tenant_id}/stores/{store_id}/events", response_model=ImportResult)
     async def post_events(
         tenant_id: UUID, store_id: UUID, payload: ObservationBatch,
-        identity: Identity = Depends(current_identity),
+        identity: Identity = identity_dependency,
     ) -> ImportResult:
         try:
             async with engine.begin() as conn:
@@ -209,7 +212,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     @app.post("/api/v1/organizations/{tenant_id}/stores/{store_id}/sales", response_model=ImportResult)
     async def post_sales(
         tenant_id: UUID, store_id: UUID, payload: SalesBatch,
-        identity: Identity = Depends(current_identity),
+        identity: Identity = identity_dependency,
     ) -> ImportResult:
         try:
             async with engine.begin() as conn:
@@ -223,8 +226,8 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     @app.get("/api/v1/organizations/{tenant_id}/stores/{store_id}/metrics", response_model=ObservedMetrics)
     async def metrics(
         tenant_id: UUID, store_id: UUID,
-        start: AwareDatetime = Query(), end: AwareDatetime = Query(),
-        identity: Identity = Depends(current_identity),
+        start: AwareDatetime, end: AwareDatetime,
+        identity: Identity = identity_dependency,
     ) -> ObservedMetrics:
         if not isinstance(start, datetime) or not isinstance(end, datetime):
             raise HTTPException(status_code=422, detail="timezone-aware timestamps required")
