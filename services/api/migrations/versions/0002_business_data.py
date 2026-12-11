@@ -28,7 +28,9 @@ def upgrade() -> None:
         Column("issuer", String(512), primary_key=True),
         Column("subject", String(255), primary_key=True),
         Column("role", String(20), nullable=False),
-        CheckConstraint("role IN ('owner', 'admin', 'operator', 'viewer')", name="ck_membership_role"),
+        CheckConstraint(
+            "role IN ('owner', 'admin', 'operator', 'viewer')", name="ck_membership_role"
+        ),
     )
     op.create_table(
         "detection_events",

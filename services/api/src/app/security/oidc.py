@@ -21,9 +21,7 @@ class TokenVerifier(Protocol):
     def verify(self, token: str) -> Identity: ...
 
 
-def verify_signed_token(
-    token: str, key: AllowedRSAKeys, issuer: str, audience: str
-) -> Identity:
+def verify_signed_token(token: str, key: AllowedRSAKeys, issuer: str, audience: str) -> Identity:
     claims = jwt.decode(
         token,
         key,
@@ -45,7 +43,12 @@ class OIDCVerifier:
     def __init__(self, issuer: str, audience: str, jwks_url: str):
         for url in (issuer, jwks_url):
             parsed = urlsplit(url)
-            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+            ):
                 raise ValueError("OIDC issuer and JWKS endpoint must use HTTPS")
         if not audience or len(issuer) > 512:
             raise ValueError("valid OIDC issuer and audience required")

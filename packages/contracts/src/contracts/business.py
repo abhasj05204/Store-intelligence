@@ -28,7 +28,7 @@ class SaleRecord(BaseModel):
 
     external_id: str = Field(min_length=1, max_length=128)
     occurred_at: AwareDatetime
-    amount_minor: int = Field(ge=-10**12, le=10**12)
+    amount_minor: int = Field(ge=-(10**12), le=10**12)
     kind: Literal["sale", "refund"]
 
     @model_validator(mode="after")

@@ -69,13 +69,17 @@ async def ingest_observations(
             accepted += 1
         else:
             existing = (
-                await conn.execute(
-                    select(detection_events).where(
-                        detection_events.c.tenant_id == tenant_id,
-                        detection_events.c.event_id == observation.event_id,
+                (
+                    await conn.execute(
+                        select(detection_events).where(
+                            detection_events.c.tenant_id == tenant_id,
+                            detection_events.c.event_id == observation.event_id,
+                        )
                     )
                 )
-            ).mappings().one()
+                .mappings()
+                .one()
+            )
             if any(existing[key] != value for key, value in values.items()):
                 raise ReplayConflict("event ID reused with different data")
     return ImportResult(accepted=accepted, duplicates=len(observations) - accepted)
@@ -99,14 +103,18 @@ async def import_sales(
             accepted += 1
         else:
             existing = (
-                await conn.execute(
-                    select(pos_transactions).where(
-                        pos_transactions.c.tenant_id == tenant_id,
-                        pos_transactions.c.store_id == store_id,
-                        pos_transactions.c.external_id == record.external_id,
+                (
+                    await conn.execute(
+                        select(pos_transactions).where(
+                            pos_transactions.c.tenant_id == tenant_id,
+                            pos_transactions.c.store_id == store_id,
+                            pos_transactions.c.external_id == record.external_id,
+                        )
                     )
                 )
-            ).mappings().one()
+                .mappings()
+                .one()
+            )
             if any(existing[key] != value for key, value in values.items()):
                 raise ReplayConflict("transaction ID reused with different data")
     return ImportResult(accepted=accepted, duplicates=len(records) - accepted)
@@ -118,7 +126,9 @@ async def observed_metrics(
     await require_store(conn, tenant_id, store_id)
     entries = (
         await conn.execute(
-            select(func.count()).select_from(detection_events).where(
+            select(func.count())
+            .select_from(detection_events)
+            .where(
                 detection_events.c.tenant_id == tenant_id,
                 detection_events.c.store_id == store_id,
                 detection_events.c.event_type == "ENTRY",
@@ -132,9 +142,7 @@ async def observed_metrics(
         await conn.execute(
             select(
                 func.coalesce(func.sum(case((pos_transactions.c.kind == "sale", 1), else_=0)), 0),
-                func.coalesce(
-                    func.sum(case((pos_transactions.c.kind == "refund", 1), else_=0)), 0
-                ),
+                func.coalesce(func.sum(case((pos_transactions.c.kind == "refund", 1), else_=0)), 0),
                 func.coalesce(func.sum(pos_transactions.c.amount_minor), 0),
             ).where(
                 pos_transactions.c.tenant_id == tenant_id,

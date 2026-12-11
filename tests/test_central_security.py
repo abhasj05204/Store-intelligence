@@ -15,7 +15,14 @@ from sqlalchemy import delete, insert
 
 from services.api.src.app.central import create_app
 from services.api.src.app.db.engine import postgres_engine
-from services.api.src.app.db.schema import cameras, detection_events, memberships, organizations, pos_transactions, stores
+from services.api.src.app.db.schema import (
+    cameras,
+    detection_events,
+    memberships,
+    organizations,
+    pos_transactions,
+    stores,
+)
 from services.api.src.app.security.oidc import verify_signed_token
 
 ISSUER = "https://issuer.example.invalid"
@@ -33,8 +40,12 @@ def signer():
     def issue(subject="owner", **overrides):
         now = datetime.now(UTC)
         claims = {
-            "iss": ISSUER, "aud": AUDIENCE, "sub": subject,
-            "iat": now, "exp": now + timedelta(minutes=5), "token_use": "access",
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "sub": subject,
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+            "token_use": "access",
         }
         claims.update(overrides)
         return jwt.encode(claims, key, algorithm="RS256")
@@ -46,8 +57,10 @@ def test_reject_invalid_signed_claims(signer):
     verifier, issue = signer
     assert verifier.verify(issue()).subject == "owner"
     for overrides in [
-        {"aud": "wrong-api"}, {"iss": "https://other.invalid"},
-        {"exp": datetime.now(UTC) - timedelta(minutes=1)}, {"token_use": "id"},
+        {"aud": "wrong-api"},
+        {"iss": "https://other.invalid"},
+        {"exp": datetime.now(UTC) - timedelta(minutes=1)},
+        {"token_use": "id"},
         {"sub": ""},
     ]:
         with pytest.raises(jwt.PyJWTError):
@@ -66,21 +79,34 @@ async def central_db(signer):
     verifier, issue = signer
     try:
         async with engine.begin() as conn:
-            await conn.execute(insert(organizations), [
-                {"tenant_id": tenant, "name": "First"},
-                {"tenant_id": other, "name": "Second"},
-            ])
-            await conn.execute(insert(memberships), [
-                {"tenant_id": tenant, "issuer": ISSUER, "subject": "owner", "role": "owner"},
-                {"tenant_id": tenant, "issuer": ISSUER, "subject": "viewer", "role": "viewer"},
-                {"tenant_id": other, "issuer": ISSUER, "subject": "other", "role": "owner"},
-            ])
+            await conn.execute(
+                insert(organizations),
+                [
+                    {"tenant_id": tenant, "name": "First"},
+                    {"tenant_id": other, "name": "Second"},
+                ],
+            )
+            await conn.execute(
+                insert(memberships),
+                [
+                    {"tenant_id": tenant, "issuer": ISSUER, "subject": "owner", "role": "owner"},
+                    {"tenant_id": tenant, "issuer": ISSUER, "subject": "viewer", "role": "viewer"},
+                    {"tenant_id": other, "issuer": ISSUER, "subject": "other", "role": "owner"},
+                ],
+            )
         app = create_app(engine, verifier)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             yield client, issue, tenant, other
     finally:
         async with engine.begin() as conn:
-            for table in (detection_events, pos_transactions, cameras, stores, memberships, organizations):
+            for table in (
+                detection_events,
+                pos_transactions,
+                cameras,
+                stores,
+                memberships,
+                organizations,
+            ):
                 await conn.execute(delete(table).where(table.c.tenant_id.in_([tenant, other])))
         await engine.dispose()
 
@@ -97,12 +123,22 @@ async def test_authentication_roles_and_store_scoping(central_db):
     assert (await client.get(path, headers={"Authorization": "Bearer invalid"})).status_code == 401
     assert (await client.get(path, headers=outsider)).status_code == 403
     assert (await client.post(path, headers=viewer, json=payload)).status_code == 403
-    assert (await client.post(path, headers=owner, json={**payload, "timezone": "invalid"})).status_code == 422
+    assert (
+        await client.post(path, headers=owner, json={**payload, "timezone": "invalid"})
+    ).status_code == 422
     response = await client.post(path, headers=owner, json=payload)
     assert response.status_code == 201
     store_id = response.json()["store_id"]
     assert (await client.get(path, headers=viewer)).json()[0]["store_id"] == store_id
-    assert (await client.get(f"/api/v1/organizations/{other}/stores", headers=owner)).status_code == 403
-    assert (await client.post(f"{path}/{store_id}/cameras", headers=owner, json={"name": "Door"})).status_code == 201
-    assert (await client.get(f"/api/v1/organizations/{other}/stores/{store_id}/cameras", headers=outsider)).status_code == 404
+    assert (
+        await client.get(f"/api/v1/organizations/{other}/stores", headers=owner)
+    ).status_code == 403
+    assert (
+        await client.post(f"{path}/{store_id}/cameras", headers=owner, json={"name": "Door"})
+    ).status_code == 201
+    assert (
+        await client.get(
+            f"/api/v1/organizations/{other}/stores/{store_id}/cameras", headers=outsider
+        )
+    ).status_code == 404
     assert len((await client.get("/api/v1/organizations", headers=owner)).json()) == 1

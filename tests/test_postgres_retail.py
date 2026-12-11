@@ -37,16 +37,23 @@ async def retail_db():
     tenant, other, store, camera = (uuid4() for _ in range(4))
     try:
         async with engine.begin() as conn:
-            await conn.execute(insert(organizations), [
-                {"tenant_id": tenant, "name": "Retail A"},
-                {"tenant_id": other, "name": "Retail B"},
-            ])
-            await conn.execute(insert(stores).values(
-                tenant_id=tenant, store_id=store, name="Test store", timezone="Asia/Kolkata"
-            ))
-            await conn.execute(insert(cameras).values(
-                tenant_id=tenant, store_id=store, camera_id=camera, name="Entrance"
-            ))
+            await conn.execute(
+                insert(organizations),
+                [
+                    {"tenant_id": tenant, "name": "Retail A"},
+                    {"tenant_id": other, "name": "Retail B"},
+                ],
+            )
+            await conn.execute(
+                insert(stores).values(
+                    tenant_id=tenant, store_id=store, name="Test store", timezone="Asia/Kolkata"
+                )
+            )
+            await conn.execute(
+                insert(cameras).values(
+                    tenant_id=tenant, store_id=store, camera_id=camera, name="Entrance"
+                )
+            )
         yield engine, tenant, other, store, camera
     finally:
         async with engine.begin() as conn:
@@ -60,8 +67,12 @@ async def test_observed_metrics_and_replay(retail_db):
     engine, tenant, other, store, camera = retail_db
     now = datetime.now(UTC)
     event = Observation(
-        event_id=uuid4(), camera_id=camera, visitor_id="temporary",
-        event_type="ENTRY", observed_at=now, confidence=0.9,
+        event_id=uuid4(),
+        camera_id=camera,
+        visitor_id="temporary",
+        event_type="ENTRY",
+        observed_at=now,
+        confidence=0.9,
     )
     sale = SaleRecord(external_id="sale-1", occurred_at=now, amount_minor=19999, kind="sale")
     refund = SaleRecord(external_id="refund-1", occurred_at=now, amount_minor=-5000, kind="refund")
@@ -86,6 +97,6 @@ async def test_observed_metrics_and_replay(retail_db):
             )
     async with engine.begin() as conn:
         with pytest.raises(ReplayConflict):
-            await import_sales(conn, tenant, store, [
-                sale.model_copy(update={"amount_minor": 20000})
-            ])
+            await import_sales(
+                conn, tenant, store, [sale.model_copy(update={"amount_minor": 20000})]
+            )

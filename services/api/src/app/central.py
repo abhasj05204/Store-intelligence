@@ -61,7 +61,9 @@ class SalesBatch(BaseModel):
 
 
 async def authorize(
-    conn: AsyncConnection, identity: Identity, tenant_id: UUID,
+    conn: AsyncConnection,
+    identity: Identity,
+    tenant_id: UUID,
     roles: frozenset[str] | None = None,
 ) -> str:
     role = (
@@ -95,14 +97,16 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     ) -> Identity:
         if credentials is None or credentials.scheme.lower() != "bearer":
             raise HTTPException(
-                status_code=401, detail="bearer token required",
+                status_code=401,
+                detail="bearer token required",
                 headers={"WWW-Authenticate": "Bearer"},
             )
         try:
             return verifier.verify(credentials.credentials)
         except jwt.PyJWTError as exc:
             raise HTTPException(
-                status_code=401, detail="invalid access token",
+                status_code=401,
+                detail="invalid access token",
                 headers={"WWW-Authenticate": "Bearer"},
             ) from exc
 
@@ -118,16 +122,20 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     async def my_organizations(identity: Identity = identity_dependency):
         async with engine.connect() as conn:
             rows = (
-                await conn.execute(
-                    select(organizations.c.tenant_id, organizations.c.name, memberships.c.role)
-                    .join(memberships, organizations.c.tenant_id == memberships.c.tenant_id)
-                    .where(
-                        memberships.c.issuer == identity.issuer,
-                        memberships.c.subject == identity.subject,
+                (
+                    await conn.execute(
+                        select(organizations.c.tenant_id, organizations.c.name, memberships.c.role)
+                        .join(memberships, organizations.c.tenant_id == memberships.c.tenant_id)
+                        .where(
+                            memberships.c.issuer == identity.issuer,
+                            memberships.c.subject == identity.subject,
+                        )
+                        .order_by(organizations.c.name)
                     )
-                    .order_by(organizations.c.name)
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
         return [dict(row) for row in rows]
 
     @app.get("/api/v1/organizations/{tenant_id}/stores")
@@ -135,17 +143,23 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
         async with engine.connect() as conn:
             await authorize(conn, identity, tenant_id)
             rows = (
-                await conn.execute(
-                    select(stores.c.store_id, stores.c.name, stores.c.timezone)
-                    .where(stores.c.tenant_id == tenant_id)
-                    .order_by(stores.c.name)
+                (
+                    await conn.execute(
+                        select(stores.c.store_id, stores.c.name, stores.c.timezone)
+                        .where(stores.c.tenant_id == tenant_id)
+                        .order_by(stores.c.name)
+                    )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
         return [dict(row) for row in rows]
 
     @app.post("/api/v1/organizations/{tenant_id}/stores", status_code=201)
     async def create_store(
-        tenant_id: UUID, payload: StoreInput, identity: Identity = identity_dependency,
+        tenant_id: UUID,
+        payload: StoreInput,
+        identity: Identity = identity_dependency,
     ):
         async with engine.begin() as conn:
             await authorize(conn, identity, tenant_id, ADMIN_ROLES)
@@ -154,14 +168,20 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             except (ZoneInfoNotFoundError, ValueError) as exc:
                 raise HTTPException(status_code=422, detail="invalid IANA timezone") from exc
             store_id = uuid4()
-            await conn.execute(insert(stores).values(
-                tenant_id=tenant_id, store_id=store_id, **payload.model_dump(),
-            ))
+            await conn.execute(
+                insert(stores).values(
+                    tenant_id=tenant_id,
+                    store_id=store_id,
+                    **payload.model_dump(),
+                )
+            )
         return {"store_id": store_id, **payload.model_dump()}
 
     @app.get("/api/v1/organizations/{tenant_id}/stores/{store_id}/cameras")
     async def list_cameras(
-        tenant_id: UUID, store_id: UUID, identity: Identity = identity_dependency,
+        tenant_id: UUID,
+        store_id: UUID,
+        identity: Identity = identity_dependency,
     ):
         async with engine.connect() as conn:
             await authorize(conn, identity, tenant_id)
@@ -170,15 +190,23 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             except MissingStore as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
             rows = (
-                await conn.execute(select(cameras.c.camera_id, cameras.c.name, cameras.c.enabled)
-                    .where(cameras.c.tenant_id == tenant_id, cameras.c.store_id == store_id)
-                    .order_by(cameras.c.name))
-            ).mappings().all()
+                (
+                    await conn.execute(
+                        select(cameras.c.camera_id, cameras.c.name, cameras.c.enabled)
+                        .where(cameras.c.tenant_id == tenant_id, cameras.c.store_id == store_id)
+                        .order_by(cameras.c.name)
+                    )
+                )
+                .mappings()
+                .all()
+            )
         return [dict(row) for row in rows]
 
     @app.post("/api/v1/organizations/{tenant_id}/stores/{store_id}/cameras", status_code=201)
     async def create_camera(
-        tenant_id: UUID, store_id: UUID, payload: CameraInput,
+        tenant_id: UUID,
+        store_id: UUID,
+        payload: CameraInput,
         identity: Identity = identity_dependency,
     ):
         async with engine.begin() as conn:
@@ -188,14 +216,23 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             except MissingStore as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
             camera_id = uuid4()
-            await conn.execute(insert(cameras).values(
-                tenant_id=tenant_id, store_id=store_id, camera_id=camera_id, name=payload.name,
-            ))
+            await conn.execute(
+                insert(cameras).values(
+                    tenant_id=tenant_id,
+                    store_id=store_id,
+                    camera_id=camera_id,
+                    name=payload.name,
+                )
+            )
         return {"camera_id": camera_id, "name": payload.name}
 
-    @app.post("/api/v1/organizations/{tenant_id}/stores/{store_id}/events", response_model=ImportResult)
+    @app.post(
+        "/api/v1/organizations/{tenant_id}/stores/{store_id}/events", response_model=ImportResult
+    )
     async def post_events(
-        tenant_id: UUID, store_id: UUID, payload: ObservationBatch,
+        tenant_id: UUID,
+        store_id: UUID,
+        payload: ObservationBatch,
         identity: Identity = identity_dependency,
     ) -> ImportResult:
         try:
@@ -209,9 +246,13 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
         except ReplayConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    @app.post("/api/v1/organizations/{tenant_id}/stores/{store_id}/sales", response_model=ImportResult)
+    @app.post(
+        "/api/v1/organizations/{tenant_id}/stores/{store_id}/sales", response_model=ImportResult
+    )
     async def post_sales(
-        tenant_id: UUID, store_id: UUID, payload: SalesBatch,
+        tenant_id: UUID,
+        store_id: UUID,
+        payload: SalesBatch,
         identity: Identity = identity_dependency,
     ) -> ImportResult:
         try:
@@ -223,10 +264,15 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
         except ReplayConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    @app.get("/api/v1/organizations/{tenant_id}/stores/{store_id}/metrics", response_model=ObservedMetrics)
+    @app.get(
+        "/api/v1/organizations/{tenant_id}/stores/{store_id}/metrics",
+        response_model=ObservedMetrics,
+    )
     async def metrics(
-        tenant_id: UUID, store_id: UUID,
-        start: AwareDatetime, end: AwareDatetime,
+        tenant_id: UUID,
+        store_id: UUID,
+        start: AwareDatetime,
+        end: AwareDatetime,
         identity: Identity = identity_dependency,
     ) -> ObservedMetrics:
         if not isinstance(start, datetime) or not isinstance(end, datetime):
