@@ -6,6 +6,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -34,6 +35,7 @@ from services.api.src.app.db.retail import (
     require_store,
 )
 from services.api.src.app.db.schema import (
+    camera_calibrations,
     cameras,
     memberships,
     organizations,
@@ -58,6 +60,12 @@ class StoreInput(BaseModel):
 class CameraInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=200)
+
+
+class CalibrationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entry_line_y: float = Field(gt=0, lt=1, allow_inf_nan=False)
+    inbound_direction: Literal["up", "down"]
 
 
 class AssignmentInput(BaseModel):
@@ -310,6 +318,70 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             )
         return {"camera_id": camera_id, "name": payload.name}
 
+    @app.get("/api/v1/organizations/{tenant_id}/stores/{store_id}/cameras/{camera_id}/calibrations")
+    async def list_calibrations(
+        tenant_id: UUID,
+        store_id: UUID,
+        camera_id: UUID,
+        identity: Identity = identity_dependency,
+    ):
+        async with engine.connect() as conn:
+            await authorize(conn, identity, tenant_id, store_id=store_id)
+            camera = await conn.execute(
+                select(cameras.c.camera_id).where(
+                    cameras.c.tenant_id == tenant_id,
+                    cameras.c.store_id == store_id,
+                    cameras.c.camera_id == camera_id,
+                )
+            )
+            if camera.scalar_one_or_none() is None:
+                raise HTTPException(status_code=404, detail="camera not found")
+            rows = (
+                await conn.execute(
+                    select(camera_calibrations).where(
+                        camera_calibrations.c.tenant_id == tenant_id,
+                        camera_calibrations.c.store_id == store_id,
+                        camera_calibrations.c.camera_id == camera_id,
+                    ).order_by(camera_calibrations.c.created_at.desc()).limit(100)
+                )
+            ).mappings().all()
+        return [dict(row) for row in rows]
+
+    @app.post(
+        "/api/v1/organizations/{tenant_id}/stores/{store_id}/cameras/{camera_id}/calibrations",
+        status_code=201,
+    )
+    async def create_calibration(
+        tenant_id: UUID,
+        store_id: UUID,
+        camera_id: UUID,
+        payload: CalibrationInput,
+        identity: Identity = identity_dependency,
+    ):
+        async with engine.begin() as conn:
+            await authorize(conn, identity, tenant_id, ADMIN_ROLES)
+            camera = await conn.execute(
+                select(cameras.c.camera_id).where(
+                    cameras.c.tenant_id == tenant_id,
+                    cameras.c.store_id == store_id,
+                    cameras.c.camera_id == camera_id,
+                    cameras.c.enabled.is_(True),
+                )
+            )
+            if camera.scalar_one_or_none() is None:
+                raise HTTPException(status_code=404, detail="enabled camera not found")
+            calibration_id = uuid4()
+            await conn.execute(
+                insert(camera_calibrations).values(
+                    tenant_id=tenant_id,
+                    store_id=store_id,
+                    camera_id=camera_id,
+                    calibration_id=calibration_id,
+                    **payload.model_dump(),
+                )
+            )
+        return {"calibration_id": calibration_id, **payload.model_dump()}
+
     @app.post(
         "/api/v1/organizations/{tenant_id}/stores/{store_id}/events", response_model=ImportResult
     )
@@ -398,6 +470,8 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
                         select(
                             video_jobs.c.job_id,
                             video_jobs.c.camera_id,
+                            video_jobs.c.calibration_id,
+                            video_jobs.c.inbound_direction,
                             video_jobs.c.status,
                             video_jobs.c.attempts,
                             video_jobs.c.clip_start,

@@ -36,9 +36,13 @@ class Tracker:
         self,
         zones: dict[str, tuple[float, float, float, float]] | None = None,
         entry_line_y: float = 0.55,
+        inbound_direction: str = "up",
     ):
         if not 0 < entry_line_y < 1:
             raise ValueError("entry_line_y must be between 0 and 1")
+        if inbound_direction not in {"up", "down"}:
+            raise ValueError("inbound direction must be up or down")
+        self.inbound_direction = inbound_direction
         self.zones = DEFAULT_ZONES.copy() if zones is None else dict(zones)
         self.entry_line_y = entry_line_y
         self._tracks: dict[int, TrackState] = {}
@@ -109,6 +113,8 @@ class Tracker:
 
         inbound = state.last_y > self.entry_line_y >= y
         outbound = state.last_y <= self.entry_line_y < y
+        if self.inbound_direction == "down":
+            inbound, outbound = outbound, inbound
         if inbound and not state.entered:
             state.visitor_id = str(uuid4())
             state.sequence = 0

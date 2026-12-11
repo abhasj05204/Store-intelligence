@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from packages.contracts.src.contracts.business import Observation
 from services.api.src.app.db.retail import InvalidCamera, ReplayConflict, ingest_observations
-from services.api.src.app.db.schema import cameras, video_jobs
+from services.api.src.app.db.schema import camera_calibrations, cameras, video_jobs
 
 MAX_ATTEMPTS = 3
 LEASE_DURATION = timedelta(minutes=30)
@@ -34,6 +34,8 @@ class ClaimedJob:
     entry_line_y: float
     lease_token: UUID
     attempts: int
+    inbound_direction: str
+    calibration_id: UUID | None
 
 
 async def enqueue(
@@ -43,12 +45,14 @@ async def enqueue(
     camera_id: UUID,
     clip_sha256: str,
     clip_start: datetime,
-    entry_line_y: float,
+    entry_line_y: float | None = None,
+    *,
+    calibration_id: UUID | None = None,
 ) -> UUID:
     if (
         not re.fullmatch(r"[a-f0-9]{64}", clip_sha256)
         or clip_start.utcoffset() is None
-        or not 0 < entry_line_y < 1
+        or (entry_line_y is None) == (calibration_id is None)
     ):
         raise ValueError("valid clip digest, timestamp and calibration required")
     available = await conn.execute(
@@ -61,6 +65,24 @@ async def enqueue(
     )
     if available.scalar_one_or_none() is None:
         raise InvalidCamera("camera not available in this store")
+    direction = "up"
+    if calibration_id is not None:
+        calibration = (
+            await conn.execute(
+                select(camera_calibrations.c.entry_line_y, camera_calibrations.c.inbound_direction)
+                .where(
+                    camera_calibrations.c.tenant_id == tenant_id,
+                    camera_calibrations.c.store_id == store_id,
+                    camera_calibrations.c.camera_id == camera_id,
+                    camera_calibrations.c.calibration_id == calibration_id,
+                )
+            )
+        ).one_or_none()
+        if calibration is None:
+            raise ValueError("calibration does not belong to this camera")
+        entry_line_y, direction = calibration
+    if entry_line_y is None or not 0 < entry_line_y < 1:
+        raise ValueError("invalid calibration line")
     job_id = uuid4()
     statement = (
         insert(video_jobs)
@@ -72,6 +94,8 @@ async def enqueue(
             clip_sha256=clip_sha256,
             clip_start=clip_start,
             entry_line_y=entry_line_y,
+            inbound_direction=direction,
+            calibration_id=calibration_id,
             status="queued",
         )
         .on_conflict_do_nothing(constraint="uq_video_job_clip")
@@ -81,7 +105,7 @@ async def enqueue(
         return job_id
     row = (
         await conn.execute(
-            select(video_jobs.c.job_id, video_jobs.c.entry_line_y).where(
+            select(video_jobs.c.job_id, video_jobs.c.entry_line_y, video_jobs.c.calibration_id).where(
                 video_jobs.c.tenant_id == tenant_id,
                 video_jobs.c.store_id == store_id,
                 video_jobs.c.camera_id == camera_id,
@@ -90,7 +114,7 @@ async def enqueue(
             )
         )
     ).one()
-    if row.entry_line_y != entry_line_y:
+    if row.entry_line_y != entry_line_y or row.calibration_id != calibration_id:
         raise ReplayConflict("clip already registered with different calibration")
     return row.job_id
 
@@ -152,6 +176,8 @@ async def claim(conn: AsyncConnection) -> ClaimedJob | None:
         row["entry_line_y"],
         token,
         attempts,
+        row["inbound_direction"],
+        row["calibration_id"],
     )
 
 

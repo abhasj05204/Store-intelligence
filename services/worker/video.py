@@ -106,6 +106,7 @@ async def register(args: argparse.Namespace) -> None:
                 digest,
                 args.clip_start,
                 args.entry_line_y,
+                calibration_id=args.calibration,
             )
         print(job_id)
     finally:
@@ -127,6 +128,7 @@ def infer(job: ClaimedJob, spool: Path, model: Path) -> tuple[list[Observation],
                 job.clip_start,
                 job.entry_line_y,
                 authorized=True,
+                inbound_direction=job.inbound_direction,
             )
         except cv2.error as exc:
             raise ValueError("video decoder or inference failed") from exc
@@ -196,7 +198,9 @@ def main() -> None:
     add.add_argument("--store", type=UUID, required=True)
     add.add_argument("--camera", type=UUID, required=True)
     add.add_argument("--clip-start", type=datetime.fromisoformat, required=True)
-    add.add_argument("--entry-line-y", type=float, required=True)
+    calibration = add.add_mutually_exclusive_group(required=True)
+    calibration.add_argument("--entry-line-y", type=float)
+    calibration.add_argument("--calibration", type=UUID)
     add.add_argument("--authorized", action="store_true", required=True)
     run = commands.add_parser("run")
     run.add_argument("--model", type=Path, required=True)

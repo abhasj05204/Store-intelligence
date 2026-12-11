@@ -25,6 +25,7 @@ def process_video(
     entry_line_y: float,
     *,
     authorized: bool,
+    inbound_direction: str = "up",
 ) -> dict[str, int]:
     if not authorized:
         raise PermissionError("explicit permission to process this footage is required")
@@ -37,7 +38,7 @@ def process_video(
 
     import cv2
 
-    tracker = Tracker(zones={}, entry_line_y=entry_line_y)
+    tracker = Tracker(zones={}, entry_line_y=entry_line_y, inbound_direction=inbound_direction)
     detector = PersonDetector(model, threshold=0.1)
     capture = cv2.VideoCapture(str(video))
     temp_path: Path | None = None
@@ -116,6 +117,7 @@ def main() -> None:
     parser.add_argument("--clip-start", type=datetime.fromisoformat, required=True)
     parser.add_argument("--entry-line-y", type=float, required=True)
     parser.add_argument("--authorized", action="store_true", required=True)
+    parser.add_argument("--inbound-direction", choices=["up", "down"], default="up")
     args = parser.parse_args()
     result = process_video(
         args.input,
@@ -125,6 +127,7 @@ def main() -> None:
         args.clip_start,
         args.entry_line_y,
         authorized=args.authorized,
+        inbound_direction=args.inbound_direction,
     )
     print(result)
 
