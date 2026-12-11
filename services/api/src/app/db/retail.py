@@ -123,7 +123,7 @@ async def import_sales(
 
 def exact_integer(value: object) -> int:
     if not isinstance(value, (int, Decimal)):
-        raise RuntimeError("unexpected non-integral database aggregate")
+        raise TypeError("unexpected non-integral database aggregate")
     if value != int(value):
         raise RuntimeError("unexpected fractional database aggregate")
     return int(value)
