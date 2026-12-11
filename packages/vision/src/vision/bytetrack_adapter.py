@@ -35,6 +35,8 @@ class ByteTrackAssociation:
         tracked = self.tracker.update(rows)
         if tracked.tracker_id is None:
             return {}
+        if tracked.confidence is None:
+            raise ValueError("ByteTrack returned tracks without detection confidence")
         result = {}
         for index, track_id in enumerate(tracked.tracker_id):
             if track_id < 0:
