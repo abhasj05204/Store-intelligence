@@ -19,12 +19,8 @@ def _default_db_path() -> str:
         for prefix in ("sqlite+aiosqlite:///", "sqlite:///"):
             if database_url.startswith(prefix):
                 return database_url[len(prefix) :]
+        raise ValueError("Unsupported DATABASE_URL: prototype requires SQLite")
     return os.environ.get("STORE_INTEL_DB", "store_intelligence.db")
-
-_BILLING_EVENT_TYPES = (
-    EventType.BILLING_QUEUE_JOIN.value,
-    EventType.BILLING_QUEUE_ABANDON.value,
-)
 
 _CREATE_EVENTS = """
 CREATE TABLE IF NOT EXISTS events (
@@ -96,13 +92,6 @@ def _event_row(event: StoreEvent) -> tuple[Any, ...]:
     )
 
 
-def _is_billing_presence_sql() -> str:
-    return """(
-        event_type IN (?, ?)
-        OR UPPER(COALESCE(zone_id, '')) LIKE '%BILLING%'
-    )"""
-
-
 async def init_db(db_path: str | None = None) -> None:
     path = db_path or _default_db_path()
     parent = os.path.dirname(path)
@@ -129,30 +118,18 @@ async def get_db(db_path: str | None = None) -> AsyncIterator[aiosqlite.Connecti
         await db.close()
 
 
-async def _existing_event_ids(
-    db: aiosqlite.Connection, event_ids: list[str]
-) -> set[str]:
-    if not event_ids:
-        return set()
-    placeholders = ",".join("?" * len(event_ids))
+async def _insert_event(db: aiosqlite.Connection, event: StoreEvent) -> bool:
     cursor = await db.execute(
-        f"SELECT event_id FROM events WHERE event_id IN ({placeholders})",
-        event_ids,
-    )
-    rows = await cursor.fetchall()
-    return {row[0] for row in rows}
-
-
-async def _insert_event(db: aiosqlite.Connection, event: StoreEvent) -> None:
-    await db.execute(
         """
         INSERT INTO events (
             event_id, store_id, camera_id, visitor_id, event_type,
             timestamp, zone_id, dwell_ms, is_staff, confidence, metadata_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(event_id) DO NOTHING
         """,
         _event_row(event),
     )
+    return cursor.rowcount == 1
 
 
 async def _open_session(
@@ -167,9 +144,12 @@ async def _open_session(
         """
         INSERT INTO sessions (
             visitor_id, store_id, original_visitor_id, entry_time, exit_time, converted
-        ) VALUES (?, ?, ?, ?, NULL, 0)
+        ) SELECT ?, ?, ?, ?, NULL, 0
+        WHERE NOT EXISTS (
+            SELECT 1 FROM sessions WHERE visitor_id = ? AND store_id = ? AND exit_time IS NULL
+        )
         """,
-        (visitor_id, store_id, original_visitor_id, _utc_iso(entry_time)),
+        (visitor_id, store_id, original_visitor_id, _utc_iso(entry_time), visitor_id, store_id),
     )
 
 
@@ -187,11 +167,12 @@ async def _close_open_session(
         WHERE session_id = (
             SELECT session_id FROM sessions
             WHERE visitor_id = ? AND store_id = ? AND exit_time IS NULL
+              AND entry_time <= ?
             ORDER BY entry_time DESC
             LIMIT 1
         )
         """,
-        (_utc_iso(exit_time), visitor_id, store_id),
+        (_utc_iso(exit_time), visitor_id, store_id, _utc_iso(exit_time)),
     )
 
 
@@ -223,46 +204,6 @@ async def _apply_session_side_effects(db: aiosqlite.Connection, event: StoreEven
         )
 
 
-async def _mark_converted_from_pos(
-    db: aiosqlite.Connection, *, store_id: str, visitor_id: str
-) -> None:
-    billing_filter = _is_billing_presence_sql()
-    await db.execute(
-        f"""
-        UPDATE sessions
-        SET converted = 1
-        WHERE store_id = ? AND visitor_id = ? AND converted = 0
-          AND EXISTS (
-            SELECT 1
-            FROM pos_transactions pt
-            WHERE pt.store_id = sessions.store_id
-              AND EXISTS (
-                SELECT 1 FROM events e
-                WHERE e.store_id = pt.store_id
-                  AND e.visitor_id = ?
-                  AND e.timestamp > datetime(pt.timestamp, '-5 minutes')
-                  AND e.timestamp <= pt.timestamp
-                  AND {billing_filter}
-              )
-          )
-        """,
-        (
-            store_id,
-            visitor_id,
-            visitor_id,
-            _BILLING_EVENT_TYPES[0],
-            _BILLING_EVENT_TYPES[1],
-        ),
-    )
-
-
-async def _pos_correlation_for_pairs(
-    db: aiosqlite.Connection, pairs: set[tuple[str, str]]
-) -> None:
-    for store_id, visitor_id in pairs:
-        await _mark_converted_from_pos(db, store_id=store_id, visitor_id=visitor_id)
-
-
 async def ingest_events(
     events: list[StoreEvent],
     *,
@@ -285,35 +226,20 @@ async def ingest_events(
     accepted = 0
     duplicates = 0
     errors: list[dict[str, Any]] = []
-    correlation_pairs: set[tuple[str, str]] = set()
-
     async with get_db(db_path) as db:
-        event_ids = [str(e.event_id) for e in events]
-        existing = await _existing_event_ids(db, event_ids)
-
         for event in events:
             eid = str(event.event_id)
-            if eid in existing:
-                duplicates += 1
-                continue
-
             try:
-                await _insert_event(db, event)
+                inserted = await _insert_event(db, event)
+                if not inserted:
+                    await db.rollback()
+                    duplicates += 1
+                    continue
                 await _apply_session_side_effects(db, event)
                 await db.commit()
-                existing.add(eid)
                 accepted += 1
-                correlation_pairs.add((event.store_id, event.visitor_id))
-            except Exception as exc:
+            except aiosqlite.Error:
                 await db.rollback()
-                errors.append({"event_id": eid, "error": str(exc)})
-
-        if correlation_pairs:
-            try:
-                await _pos_correlation_for_pairs(db, correlation_pairs)
-                await db.commit()
-            except Exception as exc:
-                await db.rollback()
-                errors.append({"error": f"pos correlation failed: {exc}"})
+                errors.append({"event_id": eid, "error": "event persistence failed"})
 
     return {"accepted": accepted, "duplicates": duplicates, "errors": errors}
