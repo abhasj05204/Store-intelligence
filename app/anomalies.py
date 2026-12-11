@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import aiosqlite
@@ -8,10 +8,11 @@ import aiosqlite
 from app.metrics import get_store_metrics
 from app.models import AnomalyResponse, AnomalySeverity
 
+
 async def get_anomalies(
     store_id: str, db: aiosqlite.Connection
 ) -> list[AnomalyResponse]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     anomalies: list[AnomalyResponse] = []
 
     metrics = await get_store_metrics(store_id, db)

@@ -1,13 +1,17 @@
 from __future__ import annotations
+
 import json
+
+from pydantic import ValidationError
+
 from app.models import StoreEvent
 
 
 def emit_event(event_dict: dict, output_path: str) -> bool:
     try:
         StoreEvent.model_validate(event_dict)
-    except Exception as e:
-        print(f"[emit] Invalid event skipped: {e}")
+    except ValidationError:
+        print("[emit] Invalid event skipped")
         return False
     with open(output_path, "a") as f:
         f.write(json.dumps(event_dict) + "\n")

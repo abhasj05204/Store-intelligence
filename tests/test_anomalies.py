@@ -2,14 +2,16 @@
 # CHANGES MADE: Added re-entry deduplication check, zero-purchase store assertion, all-staff clip scenario
 
 from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
-import uuid
-from datetime import datetime, timezone
+from httpx import ASGITransport, AsyncClient
 
-from app.main import app
 from app.ingestion import init_db
+from app.main import app
 
 
 def make_event(event_type="ENTRY", store_id="STORE_BLR_002",
@@ -21,7 +23,7 @@ def make_event(event_type="ENTRY", store_id="STORE_BLR_002",
         "camera_id": "CAM_ENTRY_01",
         "visitor_id": visitor_id or f"VIS_{uuid.uuid4().hex[:6]}",
         "event_type": event_type,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "zone_id": zone_id,
         "dwell_ms": dwell_ms,
         "is_staff": is_staff,

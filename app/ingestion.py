@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-from typing import Any, AsyncIterator
+from datetime import UTC, datetime
+from typing import Any
 
 import aiosqlite
 
@@ -72,8 +73,8 @@ CREATE INDEX IF NOT EXISTS idx_pos_store_ts
 def _utc_iso(dt: datetime) -> str:
     """UTC timestamp string compatible with SQLite datetime()."""
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _event_row(event: StoreEvent) -> tuple[Any, ...]:

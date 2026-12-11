@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -19,7 +19,7 @@ def event(kind="ENTRY", visitor="v1", at=None, **extra):
     fields = {
         "event_id": str(uuid4()), "store_id": "test-store",
         "camera_id": "camera-1", "visitor_id": visitor,
-        "event_type": kind, "timestamp": at or datetime.now(timezone.utc),
+        "event_type": kind, "timestamp": at or datetime.now(UTC),
         "is_staff": False, "confidence": 0.9, "metadata": {},
     }
     fields.update(extra)
@@ -51,7 +51,7 @@ async def test_concurrent_retry_creates_one_event_and_session(database):
 
 @pytest.mark.asyncio
 async def test_open_session_not_duplicated_or_closed_by_earlier_exit(database):
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     result = await ingest_events([
         event(at=start), event("REENTRY", at=start),
         event("EXIT", at=start - timedelta(seconds=2)),
@@ -64,7 +64,7 @@ async def test_open_session_not_duplicated_or_closed_by_earlier_exit(database):
 
 @pytest.mark.asyncio
 async def test_missing_purchase_attribution_remains_unknown(database):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     async with get_db(database) as db:
         await db.execute(
             "INSERT INTO pos_transactions VALUES (?, ?, ?, ?)",
@@ -89,7 +89,7 @@ async def test_missing_purchase_attribution_remains_unknown(database):
 
 @pytest.mark.asyncio
 async def test_repeated_and_orphan_queue_events_do_not_inflate_ratio(database):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await ingest_events([
         event("BILLING_QUEUE_JOIN", visitor="a", at=now),
         event("BILLING_QUEUE_JOIN", visitor="a", at=now),

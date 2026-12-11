@@ -12,9 +12,9 @@ from fastapi.responses import JSONResponse
 
 from app.anomalies import get_anomalies
 from app.funnel import get_store_funnel
+from app.health import get_health
 from app.ingestion import get_db, ingest_events, init_db
 from app.metrics import get_store_heatmap, get_store_metrics
-from app.health import get_health
 from app.models import (
     AnomalyResponse,
     FunnelResponse,

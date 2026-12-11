@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from pydantic import BaseModel, ConfigDict, Field, UUID4
+
+from pydantic import UUID4, BaseModel, ConfigDict, Field
 
 
 class EventType(StrEnum):

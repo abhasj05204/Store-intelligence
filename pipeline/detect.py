@@ -23,7 +23,7 @@ def main() -> None:
     parser.add_argument("--store", required=True)
     parser.add_argument("--camera", default="CAM_ENTRY_01")
     parser.add_argument("--output", default="events.jsonl")
-    args = parser.parse_args()
+    parser.parse_args()
     parser.exit(2, "Real video inference is not implemented (D10). No events generated.\n")
 
 

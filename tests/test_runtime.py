@@ -1,5 +1,5 @@
 """Guard the distinction between synthetic smoke data and real inference."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -16,7 +16,7 @@ def test_synthetic_events_validate_and_are_namespaced():
         parsed = StoreEvent.model_validate(event)
         assert parsed.store_id == "DEMO_SYNTHETIC"
         assert parsed.visitor_id.startswith("DEMO_")
-        assert parsed.timestamp <= datetime.now(timezone.utc)
+        assert parsed.timestamp <= datetime.now(UTC)
 
 
 def test_real_inference_fails_without_emitting_data(tmp_path):
