@@ -13,7 +13,8 @@ import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
-from sqlalchemy import insert, select, text
+from sqlalchemy import delete, insert, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from packages.contracts.src.contracts.business import (
@@ -32,7 +33,14 @@ from services.api.src.app.db.retail import (
     observed_metrics,
     require_store,
 )
-from services.api.src.app.db.schema import cameras, memberships, organizations, stores, video_jobs
+from services.api.src.app.db.schema import (
+    cameras,
+    memberships,
+    organizations,
+    store_assignments,
+    stores,
+    video_jobs,
+)
 from services.api.src.app.sales_csv import MAX_CSV_BYTES, parse_sales_csv
 from services.api.src.app.security.oidc import Identity, OIDCVerifier, TokenVerifier
 
@@ -51,6 +59,12 @@ class CameraInput(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
+class AssignmentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    issuer: str = Field(min_length=1, max_length=512)
+    subject: str = Field(min_length=1, max_length=255)
+
+
 class ObservationBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     events: list[Observation] = Field(min_length=1, max_length=500)
@@ -66,6 +80,7 @@ async def authorize(
     identity: Identity,
     tenant_id: UUID,
     roles: frozenset[str] | None = None,
+    store_id: UUID | None = None,
 ) -> str:
     role = (
         await conn.execute(
@@ -78,6 +93,17 @@ async def authorize(
     ).scalar_one_or_none()
     if role is None or (roles is not None and role not in roles):
         raise HTTPException(status_code=403, detail="insufficient tenant permissions")
+    if store_id is not None and role not in ADMIN_ROLES:
+        assigned = await conn.execute(
+            select(store_assignments.c.store_id).where(
+                store_assignments.c.tenant_id == tenant_id,
+                store_assignments.c.store_id == store_id,
+                store_assignments.c.issuer == identity.issuer,
+                store_assignments.c.subject == identity.subject,
+            )
+        )
+        if assigned.scalar_one_or_none() is None:
+            raise HTTPException(status_code=403, detail="store assignment required")
     return str(role)
 
 
@@ -142,18 +168,21 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     @app.get("/api/v1/organizations/{tenant_id}/stores")
     async def list_stores(tenant_id: UUID, identity: Identity = identity_dependency):
         async with engine.connect() as conn:
-            await authorize(conn, identity, tenant_id)
-            rows = (
-                (
-                    await conn.execute(
-                        select(stores.c.store_id, stores.c.name, stores.c.timezone)
-                        .where(stores.c.tenant_id == tenant_id)
-                        .order_by(stores.c.name)
+            role = await authorize(conn, identity, tenant_id)
+            statement = select(stores.c.store_id, stores.c.name, stores.c.timezone).where(
+                stores.c.tenant_id == tenant_id
+            )
+            if role not in ADMIN_ROLES:
+                statement = statement.where(
+                    stores.c.store_id.in_(
+                        select(store_assignments.c.store_id).where(
+                            store_assignments.c.tenant_id == tenant_id,
+                            store_assignments.c.issuer == identity.issuer,
+                            store_assignments.c.subject == identity.subject,
+                        )
                     )
                 )
-                .mappings()
-                .all()
-            )
+            rows = (await conn.execute(statement.order_by(stores.c.name))).mappings().all()
         return [dict(row) for row in rows]
 
     @app.post("/api/v1/organizations/{tenant_id}/stores", status_code=201)
@@ -178,6 +207,54 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             )
         return {"store_id": store_id, **payload.model_dump()}
 
+    @app.put("/api/v1/organizations/{tenant_id}/stores/{store_id}/assignments")
+    async def grant_assignment(
+        tenant_id: UUID,
+        store_id: UUID,
+        payload: AssignmentInput,
+        identity: Identity = identity_dependency,
+    ):
+        async with engine.begin() as conn:
+            await authorize(conn, identity, tenant_id, ADMIN_ROLES)
+            try:
+                await require_store(conn, tenant_id, store_id)
+            except MissingStore as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            member = await conn.execute(
+                select(memberships.c.role).where(
+                    memberships.c.tenant_id == tenant_id,
+                    memberships.c.issuer == payload.issuer,
+                    memberships.c.subject == payload.subject,
+                )
+            )
+            if member.scalar_one_or_none() not in {"operator", "viewer"}:
+                raise HTTPException(status_code=422, detail="existing limited-role member required")
+            await conn.execute(
+                pg_insert(store_assignments)
+                .values(tenant_id=tenant_id, store_id=store_id, **payload.model_dump())
+                .on_conflict_do_nothing()
+            )
+        return {"assigned": True}
+
+    @app.delete("/api/v1/organizations/{tenant_id}/stores/{store_id}/assignments")
+    async def revoke_assignment(
+        tenant_id: UUID,
+        store_id: UUID,
+        payload: AssignmentInput,
+        identity: Identity = identity_dependency,
+    ):
+        async with engine.begin() as conn:
+            await authorize(conn, identity, tenant_id, ADMIN_ROLES)
+            await conn.execute(
+                delete(store_assignments).where(
+                    store_assignments.c.tenant_id == tenant_id,
+                    store_assignments.c.store_id == store_id,
+                    store_assignments.c.issuer == payload.issuer,
+                    store_assignments.c.subject == payload.subject,
+                )
+            )
+        return {"assigned": False}
+
     @app.get("/api/v1/organizations/{tenant_id}/stores/{store_id}/cameras")
     async def list_cameras(
         tenant_id: UUID,
@@ -185,7 +262,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
         identity: Identity = identity_dependency,
     ):
         async with engine.connect() as conn:
-            await authorize(conn, identity, tenant_id)
+            await authorize(conn, identity, tenant_id, store_id=store_id)
             try:
                 await require_store(conn, tenant_id, store_id)
             except MissingStore as exc:
@@ -238,7 +315,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     ) -> ImportResult:
         try:
             async with engine.begin() as conn:
-                await authorize(conn, identity, tenant_id, WRITE_ROLES)
+                await authorize(conn, identity, tenant_id, WRITE_ROLES, store_id)
                 return await ingest_observations(conn, tenant_id, store_id, payload.events)
         except MissingStore as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -304,7 +381,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
         identity: Identity = identity_dependency,
     ):
         async with engine.connect() as conn:
-            await authorize(conn, identity, tenant_id)
+            await authorize(conn, identity, tenant_id, store_id=store_id)
             try:
                 await require_store(conn, tenant_id, store_id)
             except MissingStore as exc:
@@ -354,7 +431,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             raise HTTPException(status_code=422, detail="use a positive window of at most 31 days")
         try:
             async with engine.connect() as conn:
-                await authorize(conn, identity, tenant_id)
+                await authorize(conn, identity, tenant_id, store_id=store_id)
                 return await observed_metrics(conn, tenant_id, store_id, start, end)
         except MissingStore as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

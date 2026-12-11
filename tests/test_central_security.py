@@ -129,6 +129,11 @@ async def test_authentication_roles_and_store_scoping(central_db):
     response = await client.post(path, headers=owner, json=payload)
     assert response.status_code == 201
     store_id = response.json()["store_id"]
+    assert (await client.get(path, headers=viewer)).json() == []
+    assignment = {"issuer": ISSUER, "subject": "viewer"}
+    assignment_path = f"{path}/{store_id}/assignments"
+    assert (await client.put(assignment_path, headers=viewer, json=assignment)).status_code == 403
+    assert (await client.put(assignment_path, headers=owner, json=assignment)).status_code == 200
     assert (await client.get(path, headers=viewer)).json()[0]["store_id"] == store_id
     assert (
         await client.get(f"/api/v1/organizations/{other}/stores", headers=owner)
@@ -142,6 +147,11 @@ async def test_authentication_roles_and_store_scoping(central_db):
         )
     ).status_code == 404
     assert len((await client.get("/api/v1/organizations", headers=owner)).json()) == 1
+    assert (
+        await client.request("DELETE", assignment_path, headers=owner, json=assignment)
+    ).status_code == 200
+    assert (await client.get(f"{path}/{store_id}/cameras", headers=viewer)).status_code == 403
+    assert (await client.get(path, headers=viewer)).json() == []
 
 
 @pytest.mark.asyncio
@@ -190,6 +200,16 @@ async def test_central_api_events_csv_and_metrics_workflow(central_db):
     assert imported.status_code == 200
     assert imported.json() == {"accepted": 2, "duplicates": 0}
     params = {"start": "2026-12-10T00:00:00Z", "end": "2026-12-11T00:00:00Z"}
+    assert (
+        await client.get(store_path + "/metrics", headers=viewer, params=params)
+    ).status_code == 403
+    assert (
+        await client.put(
+            store_path + "/assignments",
+            headers=owner,
+            json={"issuer": ISSUER, "subject": "viewer"},
+        )
+    ).status_code == 200
     response = await client.get(store_path + "/metrics", headers=viewer, params=params)
     assert response.status_code == 200
     metrics = response.json()
