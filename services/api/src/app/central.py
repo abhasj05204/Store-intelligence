@@ -32,7 +32,7 @@ from services.api.src.app.db.retail import (
     observed_metrics,
     require_store,
 )
-from services.api.src.app.db.schema import cameras, memberships, organizations, stores
+from services.api.src.app.db.schema import cameras, memberships, organizations, stores, video_jobs
 from services.api.src.app.sales_csv import MAX_CSV_BYTES, parse_sales_csv
 from services.api.src.app.security.oidc import Identity, OIDCVerifier, TokenVerifier
 
@@ -296,6 +296,46 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ReplayConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/api/v1/organizations/{tenant_id}/stores/{store_id}/video-jobs")
+    async def list_video_jobs(
+        tenant_id: UUID,
+        store_id: UUID,
+        identity: Identity = identity_dependency,
+    ):
+        async with engine.connect() as conn:
+            await authorize(conn, identity, tenant_id)
+            try:
+                await require_store(conn, tenant_id, store_id)
+            except MissingStore as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            rows = (
+                (
+                    await conn.execute(
+                        select(
+                            video_jobs.c.job_id,
+                            video_jobs.c.camera_id,
+                            video_jobs.c.status,
+                            video_jobs.c.attempts,
+                            video_jobs.c.clip_start,
+                            video_jobs.c.created_at,
+                            video_jobs.c.finished_at,
+                            video_jobs.c.frames_processed,
+                            video_jobs.c.events_emitted,
+                            video_jobs.c.error_code,
+                        )
+                        .where(
+                            video_jobs.c.tenant_id == tenant_id,
+                            video_jobs.c.store_id == store_id,
+                        )
+                        .order_by(video_jobs.c.created_at.desc(), video_jobs.c.job_id)
+                        .limit(100)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        return [dict(row) for row in rows]
 
     @app.get(
         "/api/v1/organizations/{tenant_id}/stores/{store_id}/metrics",

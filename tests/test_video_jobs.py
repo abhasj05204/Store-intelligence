@@ -1,0 +1,132 @@
+"""Database integration checks for durable video jobs."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, func, insert, select, update
+
+from packages.contracts.src.contracts.business import Observation
+from services.api.src.app.db.engine import postgres_engine
+from services.api.src.app.db.retail import ReplayConflict
+from services.api.src.app.db.schema import (
+    cameras,
+    detection_events,
+    organizations,
+    stores,
+    video_jobs,
+)
+from services.api.src.app.db.video_jobs import LeaseLost, claim, complete, enqueue, fail
+
+DIGEST = "a" * 64
+
+
+@pytest_asyncio.fixture
+async def queue_db():
+    url = os.environ.get("TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("requires a disposable PostgreSQL integration database")
+    engine = postgres_engine(url)
+    tenant, store, camera = uuid4(), uuid4(), uuid4()
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(insert(organizations).values(tenant_id=tenant, name="Test"))
+            await conn.execute(
+                insert(stores).values(
+                    tenant_id=tenant, store_id=store, name="Test", timezone="Asia/Kolkata"
+                )
+            )
+            await conn.execute(
+                insert(cameras).values(
+                    tenant_id=tenant, store_id=store, camera_id=camera, name="Entrance"
+                )
+            )
+        yield engine, tenant, store, camera
+    finally:
+        async with engine.begin() as conn:
+            for table in (video_jobs, detection_events, cameras, stores, organizations):
+                await conn.execute(delete(table).where(table.c.tenant_id == tenant))
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_job_deduplication_concurrent_claim_and_atomic_completion(queue_db):
+    engine, tenant, store, camera = queue_db
+    stamp = datetime.now(UTC)
+    async with engine.begin() as conn:
+        job_id = await enqueue(conn, tenant, store, camera, DIGEST, stamp, 0.5)
+        assert await enqueue(conn, tenant, store, camera, DIGEST, stamp, 0.5) == job_id
+        with pytest.raises(ReplayConflict):
+            await enqueue(conn, tenant, store, camera, DIGEST, stamp, 0.4)
+
+    async def take():
+        async with engine.begin() as conn:
+            return await claim(conn)
+
+    jobs = await asyncio.gather(take(), take())
+    assert sum(job is not None for job in jobs) == 1
+    job = next(job for job in jobs if job is not None)
+    assert job.job_id == job_id
+    event = Observation(
+        event_id=uuid4(),
+        camera_id=camera,
+        visitor_id="temporary",
+        event_type="ENTRY",
+        observed_at=stamp,
+        confidence=0.9,
+    )
+    # A worker crash before commit cannot publish either its events or success.
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        async with engine.begin() as conn:
+            await complete(conn, job, [event], 10)
+            raise RuntimeError("simulated crash")
+    async with engine.begin() as conn:
+        assert (await conn.execute(select(func.count()).select_from(detection_events))).scalar_one() == 0
+        await complete(conn, job, [event], 10)
+    async with engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await complete(conn, job, [event], 10)
+        state = (
+            await conn.execute(select(video_jobs.c.status).where(video_jobs.c.job_id == job_id))
+        ).scalar_one()
+        assert state == "succeeded"
+        assert (
+            await conn.execute(
+                select(func.count()).select_from(detection_events).where(
+                    detection_events.c.tenant_id == tenant
+                )
+            )
+        ).scalar_one() == 1
+
+
+@pytest.mark.asyncio
+async def test_expired_lease_is_fenced_and_retry_budget_is_bounded(queue_db):
+    engine, tenant, store, camera = queue_db
+    async with engine.begin() as conn:
+        job_id = await enqueue(conn, tenant, store, camera, DIGEST, datetime.now(UTC), 0.5)
+        first = await claim(conn)
+        assert first is not None
+    async with engine.begin() as conn:
+        await conn.execute(
+            update(video_jobs)
+            .where(video_jobs.c.job_id == job_id)
+            .values(lease_until=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        second = await claim(conn)
+        assert second is not None and second.attempts == 2
+        with pytest.raises(LeaseLost):
+            await complete(conn, first, [], 1)
+        await fail(conn, second)
+    async with engine.begin() as conn:
+        third = await claim(conn)
+        assert third is not None and third.attempts == 3
+        await fail(conn, third)
+        assert await claim(conn) is None
+        assert (
+            await conn.execute(select(video_jobs.c.status).where(video_jobs.c.job_id == job_id))
+        ).scalar_one() == "failed"
