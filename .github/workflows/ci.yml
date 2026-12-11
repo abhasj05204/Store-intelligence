@@ -14,13 +14,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python -m pip check
+      - run: python -m pip install uv==0.10.0
+      - run: uv sync --locked
+      - run: uv pip check --python .venv/bin/python
       - run: bash -n pipeline/run.sh
-      - run: python -m compileall -q app pipeline tests
-      - run: python -m pytest -q
+      - run: shellcheck pipeline/run.sh
+      - run: uv run --locked ruff check app pipeline tests
+      - run: uv run --locked python -m compileall -q app pipeline tests
+      - run: uv run --locked python -m pytest -q
+      - run: uv run --locked pip-audit --local
       - run: docker build -t store-intelligence:ci .
+      - name: Container health and synthetic smoke
+        shell: bash
+        run: |
+          docker run --rm -d --name store-intelligence-ci -p 127.0.0.1:8000:8000 -e STORE_INTEL_DB=/tmp/ci.db store-intelligence:ci
+          trap 'docker logs store-intelligence-ci; docker stop store-intelligence-ci' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          uv run --locked python -m pipeline.smoke --simulate

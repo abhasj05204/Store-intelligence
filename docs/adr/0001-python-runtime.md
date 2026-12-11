@@ -1,13 +1,11 @@
 # ADR 0001 — Python runtime and dependency management
 
-Status: accepted design; lock generation and runtime validation pending.
+Status: accepted; locked environment tests verified, container adoption pending CI.
 
-Use Python 3.12 for the central application foundation. uv manages the local
-environment and resolved dependencies through a checked-in lock. Runtime
-dependencies and development checks are separate groups. CI resolves a
-candidate lock on the dedicated development branch; the lock is reviewed
-and committed before locked builds become the required default.
-
-The original requirements files are transitional until the lock-backed
-runtime and container have passed tests. No detection dependencies enter
-the base environment until D10 evaluates the exact model and checkpoint.
+Use Python 3.12 for the central application foundation. uv 0.10.0 manages
+the environment from `pyproject.toml` and the checked-in universal lock.
+Runtime and dev groups are separated. Candidate lock generated in Actions
+run 48829708653 (job 150140469063); lock generation, `uv sync --locked`
+and existing tests passed there. CI and Docker now require the lock.
+Update dependencies by intentionally regenerating the lock and reviewing
+the diff. No detector dependencies until D10 model and checkpoint evaluation.
