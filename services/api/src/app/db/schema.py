@@ -112,6 +112,26 @@ pos_transactions = Table(
 )
 
 
+camera_calibrations = Table(
+    "camera_calibrations",
+    metadata,
+    Column("tenant_id", Uuid(), primary_key=True),
+    Column("store_id", Uuid(), primary_key=True),
+    Column("camera_id", Uuid(), primary_key=True),
+    Column("calibration_id", Uuid(), primary_key=True),
+    Column("entry_line_y", Float(), nullable=False),
+    Column("inbound_direction", String(4), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    ForeignKeyConstraint(
+        ["tenant_id", "store_id", "camera_id"],
+        ["cameras.tenant_id", "cameras.store_id", "cameras.camera_id"],
+        name="fk_calibration_camera",
+    ),
+    CheckConstraint("entry_line_y > 0 AND entry_line_y < 1", name="ck_calibration_line"),
+    CheckConstraint("inbound_direction IN ('up', 'down')", name="ck_calibration_direction"),
+)
+
+
 video_jobs = Table(
     "video_jobs",
     metadata,
@@ -120,6 +140,8 @@ video_jobs = Table(
     Column("store_id", Uuid(), nullable=False),
     Column("camera_id", Uuid(), nullable=False),
     Column("clip_sha256", String(64), nullable=False),
+    Column("calibration_id", Uuid()),
+    Column("inbound_direction", String(4), nullable=False, server_default="up"),
     Column("clip_start", DateTime(timezone=True), nullable=False),
     Column("entry_line_y", Float(), nullable=False),
     Column("status", String(16), nullable=False),
@@ -136,6 +158,13 @@ video_jobs = Table(
         ["cameras.tenant_id", "cameras.store_id", "cameras.camera_id"],
         name="fk_video_job_camera",
     ),
+    ForeignKeyConstraint(
+        ["tenant_id", "store_id", "camera_id", "calibration_id"],
+        ["camera_calibrations.tenant_id", "camera_calibrations.store_id",
+         "camera_calibrations.camera_id", "camera_calibrations.calibration_id"],
+        name="fk_video_job_calibration",
+    ),
+    CheckConstraint("inbound_direction IN ('up', 'down')", name="ck_video_job_direction"),
     UniqueConstraint(
         "tenant_id",
         "store_id",

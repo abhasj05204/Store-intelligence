@@ -48,7 +48,8 @@ async def require_restricted_role(conn: AsyncConnection) -> None:
                         WHERE n.nspname = 'public'
                           AND c.relname IN (
                             'organizations', 'memberships', 'stores', 'cameras',
-                            'detection_events', 'pos_transactions', 'video_jobs', 'store_assignments'
+                            'detection_events', 'pos_transactions', 'video_jobs', 'store_assignments',
+                            'camera_calibrations'
                           )
                           AND (NOT c.relrowsecurity
                                OR pg_has_role(current_user, c.relowner, 'MEMBER'))
@@ -59,9 +60,10 @@ async def require_restricted_role(conn: AsyncConnection) -> None:
                         WHERE n.nspname = 'public'
                           AND c.relname IN (
                             'organizations', 'memberships', 'stores', 'cameras',
-                            'detection_events', 'pos_transactions', 'video_jobs', 'store_assignments'
+                            'detection_events', 'pos_transactions', 'video_jobs', 'store_assignments',
+                            'camera_calibrations'
                           )
-                    ) = 8
+                    ) = 9
                 """
             )
         )

@@ -9,7 +9,7 @@ END $$;
 ALTER ROLE retail_api NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 GRANT USAGE ON SCHEMA public TO retail_api;
 GRANT SELECT ON organizations, memberships, stores, cameras, detection_events,
-    pos_transactions, video_jobs, store_assignments TO retail_api;
+    pos_transactions, video_jobs, store_assignments, camera_calibrations TO retail_api;
 GRANT INSERT ON stores, cameras, detection_events, pos_transactions,
-    store_assignments TO retail_api;
+    store_assignments, camera_calibrations TO retail_api;
 GRANT DELETE ON store_assignments TO retail_api;
