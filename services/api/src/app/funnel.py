@@ -37,7 +37,10 @@ async def get_store_funnel(store_id: str, db: aiosqlite.Connection) -> FunnelRes
                   (SELECT COUNT(DISTINCT visitor_id) FROM billing)""",
         (store_id,),
     )
-    entries, zones, billing = await cur.fetchone()
+    row = await cur.fetchone()
+    if row is None:
+        raise RuntimeError("funnel aggregation returned no row")
+    entries, zones, billing = row
     return FunnelResponse(
         entry_count=entries,
         zone_visit_count=zones,

@@ -19,7 +19,10 @@ async def get_store_metrics(store_id: str, db: aiosqlite.Connection) -> MetricsR
            WHERE store_id = ? AND date(entry_time) = date('now')""",
         (store_id,),
     )
-    unique_visitors = (await cur.fetchone())[0]
+    row = await cur.fetchone()
+    if row is None:
+        raise RuntimeError("visitor aggregation returned no row")
+    unique_visitors = row[0]
 
     cur = await db.execute(
         """SELECT zone_id, AVG(dwell_ms) FROM events
@@ -49,7 +52,10 @@ async def get_store_metrics(store_id: str, db: aiosqlite.Connection) -> MetricsR
              AND timestamp >= datetime('now', '-30 minutes')""",
         (store_id,),
     )
-    queue_depth = (await cur.fetchone())[0]
+    row = await cur.fetchone()
+    if row is None:
+        raise RuntimeError("queue aggregation returned no row")
+    queue_depth = row[0]
 
     # Count transitions rather than repeated joins/abandons; an orphan abandon
     # cannot inflate the numerator. The result is a same-day observation proxy.
@@ -72,7 +78,10 @@ async def get_store_metrics(store_id: str, db: aiosqlite.Connection) -> MetricsR
            FROM states""",
         (store_id,),
     )
-    joins, abandons = await cur.fetchone()
+    row = await cur.fetchone()
+    if row is None:
+        raise RuntimeError("queue transition aggregation returned no row")
+    joins, abandons = row
     return MetricsResponse(
         unique_visitors=int(unique_visitors),
         conversion_rate=None,

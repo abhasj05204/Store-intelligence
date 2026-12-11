@@ -23,6 +23,8 @@ loopback. Do not expose this unauthenticated API to the public internet.
 ```bash
 uv run --locked python -m pytest -q
 uv run --locked ruff check services packages tests
+uv run --locked ruff format --check services packages tests
+uv run --locked mypy services packages
 uv run --locked pip-audit --local
 ```
 

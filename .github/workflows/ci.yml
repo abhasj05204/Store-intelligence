@@ -20,6 +20,8 @@ jobs:
       - run: bash -n services/edge/src/pipeline/run.sh
       - run: shellcheck services/edge/src/pipeline/run.sh
       - run: uv run --locked ruff check services packages tests
+      - run: uv run --locked ruff format --check services packages tests
+      - run: uv run --locked mypy services packages
       - run: uv run --locked python -m compileall -q services packages tests
       - run: uv run --locked python -m pytest -q
       - run: uv run --locked pip-audit --local
