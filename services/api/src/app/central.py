@@ -42,6 +42,7 @@ from services.api.src.app.db.schema import (
     video_jobs,
 )
 from services.api.src.app.sales_csv import MAX_CSV_BYTES, parse_sales_csv
+from services.api.src.app.security.db_scope import identity_scope, require_restricted_role, tenant_scope
 from services.api.src.app.security.oidc import Identity, OIDCVerifier, TokenVerifier
 
 ADMIN_ROLES = frozenset({"owner", "admin"})
@@ -82,6 +83,7 @@ async def authorize(
     roles: frozenset[str] | None = None,
     store_id: UUID | None = None,
 ) -> str:
+    await identity_scope(conn, identity)
     role = (
         await conn.execute(
             select(memberships.c.role).where(
@@ -93,6 +95,7 @@ async def authorize(
     ).scalar_one_or_none()
     if role is None or (roles is not None and role not in roles):
         raise HTTPException(status_code=403, detail="insufficient tenant permissions")
+    await tenant_scope(conn, tenant_id)
     if store_id is not None and role not in ADMIN_ROLES:
         assigned = await conn.execute(
             select(store_assignments.c.store_id).where(
@@ -111,6 +114,8 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
+            async with engine.connect() as conn:
+                await require_restricted_role(conn)
             yield
         finally:
             await engine.dispose()
@@ -148,6 +153,7 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
     @app.get("/api/v1/organizations")
     async def my_organizations(identity: Identity = identity_dependency):
         async with engine.connect() as conn:
+            await identity_scope(conn, identity)
             rows = (
                 (
                     await conn.execute(
@@ -443,4 +449,4 @@ def create_central_app() -> FastAPI:
     verifier = OIDCVerifier(
         os.environ["OIDC_ISSUER"], os.environ["OIDC_AUDIENCE"], os.environ["OIDC_JWKS_URL"]
     )
-    return create_app(postgres_engine(), verifier)
+    return create_app(postgres_engine(os.environ["API_POSTGRES_URL"]), verifier)

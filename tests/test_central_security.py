@@ -74,7 +74,11 @@ async def central_db(signer):
     url = os.environ.get("TEST_POSTGRES_URL")
     if not url:
         pytest.skip("requires a disposable PostgreSQL integration database")
+    api_url = os.environ.get("TEST_API_POSTGRES_URL")
+    if not api_url:
+        pytest.fail("restricted API integration login is required with TEST_POSTGRES_URL")
     engine = postgres_engine(url)
+    api_engine = postgres_engine(api_url)
     tenant, other = uuid4(), uuid4()
     verifier, issue = signer
     try:
@@ -94,9 +98,10 @@ async def central_db(signer):
                     {"tenant_id": other, "issuer": ISSUER, "subject": "other", "role": "owner"},
                 ],
             )
-        app = create_app(engine, verifier)
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            yield client, issue, tenant, other
+        app = create_app(api_engine, verifier)
+        async with app.router.lifespan_context(app):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                yield client, issue, tenant, other
     finally:
         async with engine.begin() as conn:
             for table in (
