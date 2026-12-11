@@ -1,7 +1,9 @@
-name: Prepare web lock and build
+name: Web build and type checks
 on:
   push:
-    branches: ['dev/d02-runtime-quality']
+    branches: [main, 'dev/**']
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -15,13 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --package-lock-only --ignore-scripts
-      - name: Record web lock
-        run: |
-          echo 'WEBLOCK_BEGIN'
-          cat package-lock.json
-          echo
-          echo 'WEBLOCK_END'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
