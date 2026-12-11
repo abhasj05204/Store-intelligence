@@ -1,0 +1,160 @@
+"""Private local-spool worker. No public raw-video upload is enabled."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import logging
+import os
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from services.api.src.app.db.engine import postgres_engine
+from services.api.src.app.db.video_jobs import (
+    ClaimedJob,
+    LeaseLost,
+    claim,
+    complete,
+    enqueue,
+    fail,
+    renew,
+)
+from services.edge.src.pipeline.detect import process_video
+from services.edge.src.pipeline.submit import load_observations
+
+MAX_CLIP_BYTES = 64 * 1024 * 1024
+logger = logging.getLogger(__name__)
+
+
+def verified_clip(spool: Path, digest: str) -> Path:
+    root = spool.resolve(strict=True)
+    path = root / (digest + ".clip")
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_CLIP_BYTES:
+        raise ValueError("expected private spool clip, maximum 64 MiB")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise ValueError("clip digest mismatch")
+    return path
+
+
+async def register(args: argparse.Namespace) -> None:
+    if not args.authorized:
+        raise PermissionError("authorized footage required")
+    path = args.input
+    if not path.is_file() or path.stat().st_size > MAX_CLIP_BYTES:
+        raise ValueError("expected local clip, maximum 64 MiB")
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    # The trusted operator stages the file explicitly; no arbitrary source
+    # paths are persisted or accepted from network clients.
+    verified_clip(args.spool, digest)
+    engine = postgres_engine()
+    try:
+        async with engine.begin() as conn:
+            job_id = await enqueue(
+                conn,
+                args.tenant,
+                args.store,
+                args.camera,
+                digest,
+                args.clip_start,
+                args.entry_line_y,
+            )
+        print(job_id)
+    finally:
+        await engine.dispose()
+
+
+def infer(job: ClaimedJob, spool: Path, model: Path):
+    clip = verified_clip(spool, job.clip_sha256)
+    with TemporaryDirectory(prefix="retail-job-") as directory:
+        output = Path(directory) / "observations.jsonl"
+        result = process_video(
+            clip,
+            model,
+            job.camera_id,
+            output,
+            job.clip_start,
+            job.entry_line_y,
+            authorized=True,
+        )
+        return load_observations(output), result["frames_processed"]
+
+
+async def heartbeat(engine: AsyncEngine, job: ClaimedJob, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=60)
+        except TimeoutError:
+            async with engine.begin() as conn:
+                await renew(conn, job)
+
+
+async def work_once(engine: AsyncEngine, spool: Path, model: Path) -> bool:
+    async with engine.begin() as conn:
+        job = await claim(conn)
+    if job is None:
+        return False
+    stop = asyncio.Event()
+    pulse = asyncio.create_task(heartbeat(engine, job, stop))
+    try:
+        try:
+            records, frames = await asyncio.to_thread(infer, job, spool, model)
+        finally:
+            stop.set()
+            await pulse
+        async with engine.begin() as conn:
+            await complete(conn, job, records, frames)
+        logger.info("video job succeeded: %s", job.job_id)
+    except LeaseLost:
+        logger.warning("video job lease lost: %s", job.job_id)
+    except Exception:
+        logger.warning("video job processing failed: %s", job.job_id)
+        try:
+            async with engine.begin() as conn:
+                await fail(conn, job)
+        except LeaseLost:
+            logger.warning("cannot update expired job: %s", job.job_id)
+    return True
+
+
+async def work(args: argparse.Namespace) -> None:
+    engine = postgres_engine()
+    try:
+        while True:
+            processed = await work_once(engine, args.spool, args.model)
+            if args.once:
+                return
+            if not processed:
+                await asyncio.sleep(2)
+    finally:
+        await engine.dispose()
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--spool", type=Path, default=Path(os.environ.get("VIDEO_SPOOL", "data/clips")))
+    commands = parser.add_subparsers(dest="command", required=True)
+    add = commands.add_parser("register")
+    add.add_argument("--input", type=Path, required=True)
+    add.add_argument("--tenant", type=UUID, required=True)
+    add.add_argument("--store", type=UUID, required=True)
+    add.add_argument("--camera", type=UUID, required=True)
+    add.add_argument("--clip-start", type=datetime.fromisoformat, required=True)
+    add.add_argument("--entry-line-y", type=float, required=True)
+    add.add_argument("--authorized", action="store_true", required=True)
+    run = commands.add_parser("run")
+    run.add_argument("--model", type=Path, required=True)
+    run.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    asyncio.run(register(args) if args.command == "register" else work(args))
+
+
+if __name__ == "__main__":
+    main()
