@@ -153,6 +153,13 @@ class Tracker:
         state.zone = zone
         return events
 
+    def retain_tracks(self, active_ids: set[int]) -> None:
+        """Expire missing tracks without manufacturing exits."""
+        self._tracks = {
+            track_id: state for track_id, state in self._tracks.items()
+            if track_id in active_ids
+        }
+
     def flush_exits(self, ts_offset_ms: float) -> list[dict]:
         """End the observation without fabricating exit events.
 

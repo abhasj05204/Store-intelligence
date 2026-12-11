@@ -1,6 +1,7 @@
 """Guard the distinction between synthetic smoke data and real inference."""
 
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 
@@ -20,8 +21,11 @@ def test_synthetic_events_validate_and_are_namespaced():
         assert parsed.timestamp <= datetime.now(UTC)
 
 
-def test_real_inference_fails_without_emitting_data(tmp_path):
+def test_real_inference_requires_explicit_permission(tmp_path):
     output = tmp_path / "events.jsonl"
-    with pytest.raises(NotImplementedError, match="D10"):
-        process_video("missing.mp4", "store", "camera", str(output))
+    with pytest.raises(PermissionError):
+        process_video(
+            tmp_path / "missing.mp4", tmp_path / "model.onnx", uuid4(), output,
+            datetime.now(UTC), 0.5, authorized=False,
+        )
     assert not output.exists()
