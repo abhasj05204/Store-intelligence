@@ -32,3 +32,19 @@ uv run --locked --group vision python -m services.edge.src.pipeline.detect \
   --camera 11111111-1111-4111-8111-111111111111 --output /local/events.jsonl \
   --clip-start 2026-12-10T09:00:00+05:30 --entry-line-y 0.5 --authorized
 ```
+
+## Submit completed observations
+
+Set CENTRAL_API_TOKEN securely in the local environment to an authorized API
+access token. Use the same JSONL output on retries. The uploader validates
+all records before posting, chunks into 500-event batches, refuses redirects
+and does not send the raw video.
+
+```bash
+uv run --locked python -m services.edge.src.pipeline.submit \
+  --file /local/events.jsonl --origin http://127.0.0.1:8001 \
+  --tenant <tenant-uuid> --store <store-uuid>
+```
+
+If a request fails after previous batches succeeded, resend the same file;
+central idempotency skips exact duplicates and rejects conflicting IDs.

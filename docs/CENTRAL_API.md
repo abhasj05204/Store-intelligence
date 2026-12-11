@@ -39,3 +39,19 @@ with Content-Type: text/csv. Maximum 256 KiB and 500 rows. Header:
 positive sale amounts, negative refund amounts and no more than two decimal
 places. Each batch is atomic; conflicting external IDs fail with 409.
 Real POS connectors, adjustment lineage and reconciliation reports remain open.
+
+## Trusted owner bootstrap (local development)
+
+After migrations, the database administrator can explicitly create the
+first organization and grant ownership to a subject already verified with
+the configured identity provider. The CLI has database write privileges;
+never expose it as an unauthenticated web endpoint.
+
+```bash
+uv run --locked python -m services.api.src.app.db.bootstrap \
+  --name "Development organization" --issuer "https://your-approved-issuer" \
+  --subject "verified-provider-subject"
+```
+
+This returns the new tenant UUID. Configure real provider-issued access
+tokens before accessing the central API; this command creates no credentials.

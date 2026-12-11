@@ -130,8 +130,9 @@ export default function Dashboard() {
       setNotice("Camera registered. Stream and calibration setup are separate.");
     });
   }
-  async function importCsv(e: FormEvent) {
+  async function importCsv(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
     await run(async () => {
       if (!file) throw new Error("Choose a POS CSV file.");
       if (file.size > 256 * 1024) throw new Error("CSV exceeds 256 KiB.");
@@ -139,7 +140,7 @@ export default function Dashboard() {
         method: "POST", headers: { "Content-Type": "text/csv" }, body: file,
       });
       setNotice("Imported " + result.accepted + " records; " + result.duplicates + " duplicates.");
-      setFile(null); setMetrics(null);
+      form.reset(); setFile(null); setMetrics(null);
     });
   }
 
@@ -176,7 +177,7 @@ export default function Dashboard() {
           </section>
           <section className="metric-grid" aria-label="Retail metrics">
             <Metric label="Observed entries" value={metrics ? count.format(metrics.observed_entries) : "—"} note="Recorded crossings only" />
-            <Metric label="Net sales" value={metrics ? currency.format(metrics.net_sales_minor / 100) : "—"} note="Sales less refund records" />
+            <Metric label="Net sales" value={metrics && Number.isSafeInteger(metrics.net_sales_minor) ? currency.format(metrics.net_sales_minor / 100) : "—"} note="Sales less refund records" />
             <Metric label="Transactions" value={metrics ? count.format(metrics.sales_count) : "—"} note={metrics ? count.format(metrics.refund_count) + " refunds" : "POS sale records"} />
             <Metric label="Transaction / visit" value={metrics?.transaction_to_visit_ratio != null ? (metrics.transaction_to_visit_ratio * 100).toFixed(1) + "%" : "—"} note="Not individual shopper conversion" />
           </section>
@@ -189,7 +190,7 @@ export default function Dashboard() {
               {admin && store && <form onSubmit={addCamera}><label>Camera name<input required maxLength={200} value={cameraName} onChange={e => setCameraName(e.target.value)} /></label><button disabled={busy || !cameraName.trim()}>Register camera</button></form>}
             </section>
             <section className="panel"><h2>POS data</h2><p>CSV header: <code>external_id,occurred_at,amount_inr,kind</code></p>
-              {admin && store ? <form onSubmit={importCsv}><label>Transaction CSV<input key={file ? "selected" : "empty"} type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label><button disabled={busy || !file}>Import CSV</button></form> : <p>Store administrator access is required to import transactions.</p>}
+              {admin && store ? <form onSubmit={importCsv}><label>Transaction CSV<input type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label><button disabled={busy || !file}>Import CSV</button></form> : <p>Store administrator access is required to import transactions.</p>}
             </section>
           </div>
           {admin && <section className="panel"><h2>Add a store</h2><form className="inline-form" onSubmit={addStore}>
