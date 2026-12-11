@@ -12,6 +12,11 @@ type Metrics = {
   conversion_rate: null; coverage_verified: boolean; currency: "INR";
 };
 type ImportResult = { accepted: number; duplicates: number };
+type VideoJob = {
+  job_id: string; camera_id: string; status: "queued" | "running" | "succeeded" | "failed";
+  attempts: number; clip_start: string; created_at: string; finished_at: string | null;
+  frames_processed: number | null; events_emitted: number | null; error_code: string | null;
+};
 
 const currency = new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", maximumFractionDigits: 2,
@@ -53,6 +58,7 @@ export default function Dashboard() {
   const [stores, setStores] = useState<Store[]>([]);
   const [store, setStore] = useState("");
   const [cameras, setCameras] = useState<Camera[]>([]);
+  const [jobs, setJobs] = useState<VideoJob[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [start, setStart] = useState(() => day(-7));
   const [end, setEnd] = useState(() => day(1));
@@ -81,26 +87,30 @@ export default function Dashboard() {
       const value = draft.trim();
       const items = await api<Organization[]>("/organizations", value);
       setToken(value); setDraft(""); setOrganizations(items);
-      setTenant(""); setStore(""); setStores([]); setCameras([]); setMetrics(null);
+      setTenant(""); setStore(""); setStores([]); setCameras([]); setJobs([]); setMetrics(null);
       if (!items.length) setNotice("No organization membership. Ask your administrator to bootstrap access.");
     });
   }
   function signOut() {
     setToken(""); setDraft(""); setOrganizations([]); setTenant(""); setStore("");
-    setStores([]); setCameras([]); setMetrics(null); setFile(null); setError(""); setNotice("");
+    setStores([]); setCameras([]); setJobs([]); setMetrics(null); setFile(null); setError(""); setNotice("");
   }
   async function chooseTenant(value: string) {
-    setTenant(value); setStore(""); setStores([]); setCameras([]); setMetrics(null); setFile(null);
+    setTenant(value); setStore(""); setStores([]); setCameras([]); setJobs([]); setMetrics(null); setFile(null);
     if (!value) return;
     await run(async () => {
       setStores(await api<Store[]>("/organizations/" + encodeURIComponent(value) + "/stores", token));
     });
   }
   async function chooseStore(value: string) {
-    setStore(value); setCameras([]); setMetrics(null); setFile(null);
+    setStore(value); setCameras([]); setJobs([]); setMetrics(null); setFile(null);
     if (!value) return;
     await run(async () => {
-      setCameras(await api<Camera[]>(path + "/" + encodeURIComponent(value) + "/cameras", token));
+      const base = path + "/" + encodeURIComponent(value);
+      const [registered, processing] = await Promise.all([
+        api<Camera[]>(base + "/cameras", token), api<VideoJob[]>(base + "/video-jobs", token),
+      ]);
+      setCameras(registered); setJobs(processing);
     });
   }
   async function refresh() {
@@ -111,6 +121,9 @@ export default function Dashboard() {
       });
       setMetrics(await api<Metrics>(storePath + "/metrics?" + query, token));
     });
+  }
+  async function refreshJobs() {
+    await run(async () => setJobs(await api<VideoJob[]>(storePath + "/video-jobs", token)));
   }
   async function addStore(e: FormEvent) {
     e.preventDefault();
@@ -193,6 +206,16 @@ export default function Dashboard() {
               {admin && store ? <form onSubmit={importCsv}><label>Transaction CSV<input type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label><button disabled={busy || !file}>Import CSV</button></form> : <p>Store administrator access is required to import transactions.</p>}
             </section>
           </div>
+          {store && <section className="panel"><div className="top"><div><h2>Video processing</h2>
+            <p className="coverage">Local worker jobs · no raw-video upload through this console.</p></div>
+            <button className="secondary" disabled={busy} onClick={() => void refreshJobs()}>Refresh jobs</button></div>
+            {jobs.length ? <div className="table-scroll"><table><thead><tr><th>Clip start</th><th>Camera</th><th>Status</th><th>Attempts</th><th>Frames</th><th>Events</th></tr></thead>
+            <tbody>{jobs.map(job => <tr key={job.job_id}><td>{new Date(job.clip_start).toISOString()}</td>
+              <td>{cameras.find(camera => camera.camera_id === job.camera_id)?.name ?? job.camera_id}</td>
+              <td>{job.status}{job.error_code && <small className="job-error">{job.error_code}</small>}</td>
+              <td>{job.attempts}</td><td>{job.frames_processed ?? "—"}</td><td>{job.events_emitted ?? "—"}</td></tr>)}</tbody></table></div>
+            : <p>No registered video jobs.</p>}
+          </section>}
           {admin && <section className="panel"><h2>Add a store</h2><form className="inline-form" onSubmit={addStore}>
             <label>Store name<input required maxLength={200} value={storeName} onChange={e => setStoreName(e.target.value)} /></label>
             <label>IANA timezone<input required value={timezone} onChange={e => setTimezone(e.target.value)} /></label>

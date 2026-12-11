@@ -7,9 +7,10 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 from datetime import datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -34,10 +35,22 @@ MAX_CLIP_BYTES = 64 * 1024 * 1024
 logger = logging.getLogger(__name__)
 
 
-def verified_clip(spool: Path, digest: str) -> Path:
+def private_spool(spool: Path) -> Path:
+    spool.mkdir(mode=0o700, parents=True, exist_ok=True)
     root = spool.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("spool must be a directory")
+    if os.name == "posix" and root.stat().st_mode & 0o077:
+        raise PermissionError("spool must not grant group or other access")
+    return root
+
+
+def verified_clip(spool: Path, digest: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("invalid clip digest")
+    root = private_spool(spool)
     path = root / (digest + ".clip")
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_CLIP_BYTES:
+    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_CLIP_BYTES:
         raise ValueError("expected private spool clip, maximum 64 MiB")
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
@@ -45,17 +58,44 @@ def verified_clip(spool: Path, digest: str) -> Path:
     return path
 
 
+def stage_clip(source: Path, spool: Path) -> str:
+    root = private_spool(spool)
+    if not source.is_file() or not 0 < source.stat().st_size <= MAX_CLIP_BYTES:
+        raise ValueError("expected nonempty local clip, maximum 64 MiB")
+    digest = hashlib.sha256()
+    size = 0
+    temporary: Path | None = None
+    try:
+        with (
+            source.open("rb") as input_stream,
+            NamedTemporaryFile(dir=root, delete=False) as output_stream,
+        ):
+            temporary = Path(output_stream.name)
+            while chunk := input_stream.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_CLIP_BYTES:
+                    raise ValueError("clip exceeds 64 MiB")
+                digest.update(chunk)
+                output_stream.write(chunk)
+            if not size:
+                raise ValueError("clip is empty")
+            output_stream.flush()
+            os.fsync(output_stream.fileno())
+        checksum = digest.hexdigest()
+        try:
+            os.link(temporary, root / (checksum + ".clip"))
+        except FileExistsError:
+            verified_clip(root, checksum)
+        return checksum
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 async def register(args: argparse.Namespace) -> None:
     if not args.authorized:
         raise PermissionError("authorized footage required")
-    path = args.input
-    if not path.is_file() or path.stat().st_size > MAX_CLIP_BYTES:
-        raise ValueError("expected local clip, maximum 64 MiB")
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    # The trusted operator stages the file explicitly; no arbitrary source
-    # paths are persisted or accepted from network clients.
-    verified_clip(args.spool, digest)
+    digest = stage_clip(args.input, args.spool)
     engine = postgres_engine()
     try:
         async with engine.begin() as conn:
