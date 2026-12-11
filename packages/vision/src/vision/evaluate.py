@@ -38,7 +38,7 @@ def load_truth(path: Path) -> list[TruthWindow]:
         reader = csv.DictReader(stream, strict=True)
         if reader.fieldnames != ["camera_id", "start", "end", "entries", "exits"]:
             raise ValueError("unexpected ground truth CSV header")
-        rows = []
+        rows: list[TruthWindow] = []
         for row in reader:
             if len(rows) >= 10_000:
                 raise ValueError("too many ground truth intervals")
