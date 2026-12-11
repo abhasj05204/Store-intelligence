@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import case, func, select
@@ -120,6 +121,14 @@ async def import_sales(
     return ImportResult(accepted=accepted, duplicates=len(records) - accepted)
 
 
+def exact_integer(value: object) -> int:
+    if not isinstance(value, (int, Decimal)):
+        raise RuntimeError("unexpected non-integral database aggregate")
+    if value != int(value):
+        raise RuntimeError("unexpected fractional database aggregate")
+    return int(value)
+
+
 async def observed_metrics(
     conn: AsyncConnection, tenant_id: UUID, store_id: UUID, start: datetime, end: datetime
 ) -> ObservedMetrics:
@@ -156,8 +165,8 @@ async def observed_metrics(
         start=start,
         end=end,
         observed_entries=int(entries),
-        sales_count=int(sales),
-        refund_count=int(refunds),
-        net_sales_minor=int(net),
-        transaction_to_visit_ratio=float(sales / entries) if entries else None,
+        sales_count=exact_integer(sales),
+        refund_count=exact_integer(refunds),
+        net_sales_minor=exact_integer(net),
+        transaction_to_visit_ratio=exact_integer(sales) / entries if entries else None,
     )

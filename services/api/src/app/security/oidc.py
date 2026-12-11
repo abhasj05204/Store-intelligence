@@ -7,8 +7,8 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 import jwt
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from jwt import PyJWKClient
-from jwt.algorithms import AllowedRSAKeys
 
 
 @dataclass(frozen=True)
@@ -21,7 +21,7 @@ class TokenVerifier(Protocol):
     def verify(self, token: str) -> Identity: ...
 
 
-def verify_signed_token(token: str, key: AllowedRSAKeys, issuer: str, audience: str) -> Identity:
+def verify_signed_token(token: str, key: RSAPublicKey, issuer: str, audience: str) -> Identity:
     claims = jwt.decode(
         token,
         key,
@@ -63,4 +63,6 @@ class OIDCVerifier:
         if header.get("alg") != "RS256" or not isinstance(header.get("kid"), str):
             raise jwt.InvalidTokenError("invalid signing header")
         key = self.client.get_signing_key_from_jwt(token)
+        if not isinstance(key.key, RSAPublicKey):
+            raise jwt.InvalidTokenError("RSA public key required")
         return verify_signed_token(token, key.key, self.issuer, self.audience)
