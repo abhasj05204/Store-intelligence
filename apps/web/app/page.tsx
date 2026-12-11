@@ -12,6 +12,9 @@ type Metrics = {
   conversion_rate: null; coverage_verified: boolean; currency: "INR";
 };
 type ImportResult = { accepted: number; duplicates: number };
+type Calibration = {
+  calibration_id: string; entry_line_y: number; inbound_direction: "up" | "down"; created_at?: string;
+};
 type VideoJob = {
   job_id: string; camera_id: string; status: "queued" | "running" | "succeeded" | "failed";
   attempts: number; clip_start: string; created_at: string; finished_at: string | null;
@@ -65,6 +68,10 @@ export default function Dashboard() {
   const [storeName, setStoreName] = useState("");
   const [timezone, setTimezone] = useState("Asia/Kolkata");
   const [cameraName, setCameraName] = useState("");
+  const [calCamera, setCalCamera] = useState("");
+  const [calibrations, setCalibrations] = useState<Calibration[]>([]);
+  const [line, setLine] = useState(0.5);
+  const [direction, setDirection] = useState<"up" | "down">("up");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -87,23 +94,23 @@ export default function Dashboard() {
       const value = draft.trim();
       const items = await api<Organization[]>("/organizations", value);
       setToken(value); setDraft(""); setOrganizations(items);
-      setTenant(""); setStore(""); setStores([]); setCameras([]); setJobs([]); setMetrics(null);
+      setTenant(""); setStore(""); setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null);
       if (!items.length) setNotice("No organization membership. Ask your administrator to bootstrap access.");
     });
   }
   function signOut() {
     setToken(""); setDraft(""); setOrganizations([]); setTenant(""); setStore("");
-    setStores([]); setCameras([]); setJobs([]); setMetrics(null); setFile(null); setError(""); setNotice("");
+    setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setFile(null); setError(""); setNotice("");
   }
   async function chooseTenant(value: string) {
-    setTenant(value); setStore(""); setStores([]); setCameras([]); setJobs([]); setMetrics(null); setFile(null);
+    setTenant(value); setStore(""); setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setFile(null);
     if (!value) return;
     await run(async () => {
       setStores(await api<Store[]>("/organizations/" + encodeURIComponent(value) + "/stores", token));
     });
   }
   async function chooseStore(value: string) {
-    setStore(value); setCameras([]); setJobs([]); setMetrics(null); setFile(null);
+    setStore(value); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setFile(null);
     if (!value) return;
     await run(async () => {
       const base = path + "/" + encodeURIComponent(value);
@@ -140,7 +147,23 @@ export default function Dashboard() {
       await api<Camera>(storePath + "/cameras", token, json({ name: cameraName.trim() }));
       setCameraName("");
       setCameras(await api<Camera[]>(storePath + "/cameras", token));
-      setNotice("Camera registered. Stream and calibration setup are separate.");
+      setNotice("Camera registered. Configure its entrance line before processing footage.");
+    });
+  }
+  async function chooseCalibrationCamera(value: string) {
+    setCalCamera(value); setCalibrations([]);
+    if (!value) return;
+    await run(async () => {
+      setCalibrations(await api<Calibration[]>(storePath + "/cameras/" + encodeURIComponent(value) + "/calibrations", token));
+    });
+  }
+  async function saveCalibration(e: FormEvent) {
+    e.preventDefault();
+    await run(async () => {
+      const endpoint = storePath + "/cameras/" + encodeURIComponent(calCamera) + "/calibrations";
+      await api<Calibration>(endpoint, token, json({ entry_line_y: line, inbound_direction: direction }));
+      setCalibrations(await api<Calibration[]>(endpoint, token));
+      setNotice("Calibration version saved. Use its ID when registering an authorized clip.");
     });
   }
   async function importCsv(e: FormEvent<HTMLFormElement>) {
@@ -162,7 +185,7 @@ export default function Dashboard() {
       <header className="top"><div className="brand"><div className="mark">SI</div><div>
         <span className="eyebrow">STORE INTELLIGENCE</span><h1>Retail overview</h1>
       </div></div>{token && <button className="secondary" disabled={busy} onClick={signOut}>Disconnect</button>}</header>
-      <p className="banner">Development console · uses real authorized API data. Access tokens stay in memory; production sign-in and camera calibration are pending.</p>
+      <p className="banner">Development console · uses real authorized API data. Access tokens stay in memory; production sign-in remains pending.</p>
       {error && <p role="alert" className="error">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}
       {!token ? (
@@ -206,6 +229,21 @@ export default function Dashboard() {
               {admin && store ? <form onSubmit={importCsv}><label>Transaction CSV<input type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label><button disabled={busy || !file}>Import CSV</button></form> : <p>Store administrator access is required to import transactions.</p>}
             </section>
           </div>
+          {store && <section className="panel"><h2>Camera calibration</h2>
+            <p className="coverage">Horizontal entrance line in normalized image coordinates. Confirm against an authorized camera view before use.</p>
+            <label>Calibration camera<select disabled={busy} value={calCamera} onChange={e => void chooseCalibrationCamera(e.target.value)}>
+              <option value="">Select camera</option>{cameras.map(c => <option key={c.camera_id} value={c.camera_id}>{c.name}</option>)}
+            </select></label>
+            {calCamera && <><div className="cal-preview" role="img" aria-label="Illustrative normalized horizontal line position">
+              <span className="cal-line" style={{ top: (line * 100) + "%" }}>{direction === "up" ? "↑ inbound" : "↓ inbound"}</span>
+            </div><form className="inline-form" onSubmit={saveCalibration}>
+              <label>Line position ({line.toFixed(2)})<input type="range" min="0.05" max="0.95" step="0.01" value={line} disabled={busy || !admin} onChange={e => setLine(Number(e.target.value))} /></label>
+              <label>Inbound direction<select disabled={busy || !admin} value={direction} onChange={e => setDirection(e.target.value === "down" ? "down" : "up")}>
+                <option value="up">Up</option><option value="down">Down</option></select></label>
+              {admin && <button disabled={busy}>Save version</button>}
+            </form><ul className="camera-list">{calibrations.map(c => <li key={c.calibration_id}><div><strong>Line {c.entry_line_y.toFixed(2)} · {c.inbound_direction}</strong><small>{c.calibration_id}</small></div></li>)}</ul>
+            {!calibrations.length && <p>No saved calibrations.</p>}</>}
+          </section>}
           {store && <section className="panel"><div className="top"><div><h2>Video processing</h2>
             <p className="coverage">Local worker jobs · no raw-video upload through this console.</p></div>
             <button className="secondary" disabled={busy} onClick={() => void refreshJobs()}>Refresh jobs</button></div>

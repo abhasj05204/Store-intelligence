@@ -16,6 +16,7 @@ from sqlalchemy import delete, insert
 from services.api.src.app.central import create_app
 from services.api.src.app.db.engine import postgres_engine
 from services.api.src.app.db.schema import (
+    camera_calibrations,
     cameras,
     detection_events,
     memberships,
@@ -107,6 +108,7 @@ async def central_db(signer):
             for table in (
                 detection_events,
                 pos_transactions,
+                camera_calibrations,
                 cameras,
                 stores,
                 memberships,
@@ -222,3 +224,25 @@ async def test_central_api_events_csv_and_metrics_workflow(central_db):
     assert metrics["net_sales_minor"] == 14999
     assert metrics["conversion_rate"] is None
     assert metrics["coverage_verified"] is False
+
+
+@pytest.mark.asyncio
+async def test_calibration_versions_require_admin(central_db):
+    client, issue, tenant, _ = central_db
+    path = f"/api/v1/organizations/{tenant}/stores"
+    owner = {"Authorization": f"Bearer {issue()}"}
+    viewer = {"Authorization": f"Bearer {issue('viewer')}"}
+    store = await client.post(path, headers=owner, json={"name": "Cal", "timezone": "UTC"})
+    store_path = f"{path}/{store.json()['store_id']}"
+    camera = await client.post(store_path + "/cameras", headers=owner, json={"name": "Door"})
+    endpoint = f"{store_path}/cameras/{camera.json()['camera_id']}/calibrations"
+    payload = {"entry_line_y": 0.6, "inbound_direction": "down"}
+    assert (await client.post(endpoint, headers=viewer, json=payload)).status_code == 403
+    assert (await client.post(endpoint, headers=owner, json={**payload, "entry_line_y": 1.5})).status_code == 422
+    first = await client.post(endpoint, headers=owner, json=payload)
+    second = await client.post(endpoint, headers=owner, json={**payload, "entry_line_y": 0.4})
+    assert first.status_code == second.status_code == 201
+    assert first.json()["calibration_id"] != second.json()["calibration_id"]
+    assert (await client.get(endpoint, headers=viewer)).status_code == 403
+    versions = (await client.get(endpoint, headers=owner)).json()
+    assert {v["entry_line_y"] for v in versions} == {0.4, 0.6}

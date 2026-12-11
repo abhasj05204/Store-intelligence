@@ -41,3 +41,6 @@ table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13p
 th, td { padding: 12px 10px; border-bottom: 1px solid #e8eded; white-space: nowrap; }
 th { color: #53636b; font-weight: 600; }
 .job-error { display: block; color: #922b27; }
+
+.cal-preview { position: relative; height: 150px; border: 1px solid #dfe6e7; background: repeating-linear-gradient(0deg,#f3f5f6,#f3f5f6 29px,#e6ebeb 30px); border-radius: 6px; margin: 14px 0; }
+.cal-line { position: absolute; left: 0; right: 0; border-top: 2px dashed #174e4a; padding-left: 12px; font-size: 12px; color: #174e4a; }

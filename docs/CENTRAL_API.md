@@ -9,7 +9,8 @@ uv run --locked alembic upgrade head
 uv run --locked uvicorn services.api.src.app.central:create_central_app --factory --host 127.0.0.1 --port 8001
 ```
 
-Required environment: POSTGRES_URL, OIDC_ISSUER, OIDC_AUDIENCE, OIDC_JWKS_URL.
+Required environment: API_POSTGRES_URL, OIDC_ISSUER, OIDC_AUDIENCE, OIDC_JWKS_URL.
+Use POSTGRES_URL only for migrations and trusted administration. Provision the restricted login as described in [database security](DATABASE_SECURITY.md).
 Access tokens must be RS256 signed, include issuer, audience, subject,
 expiration and issued-at claims. Configure the provider to issue access
 tokens with the intended API audience; provider-specific claims and
@@ -20,9 +21,8 @@ and user invitations are not implemented.
 The API scopes every business operation to an explicit tenant membership
 and store. Owner/admin can create stores, cameras and import sales;
 operators can ingest observations; viewers can read authorized data.
-Cross-tenant reference constraints enforce relational integrity, not RLS.
-Store-level user assignments, RLS policy, device credentials and full
-security testing remain open. No raw footage, passwords, or personal
+Cross-tenant reference constraints and tenant RLS complement application-level
+store assignments. Device credentials and production security validation remain open. No raw footage, passwords, or personal
 identifiers should be submitted.
 
 Metrics are based on supplied observations and sales records over a

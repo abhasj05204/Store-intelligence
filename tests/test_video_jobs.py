@@ -15,6 +15,7 @@ from packages.contracts.src.contracts.business import Observation
 from services.api.src.app.db.engine import postgres_engine
 from services.api.src.app.db.retail import ReplayConflict
 from services.api.src.app.db.schema import (
+    camera_calibrations,
     cameras,
     detection_events,
     organizations,
@@ -49,7 +50,7 @@ async def queue_db():
         yield engine, tenant, store, camera
     finally:
         async with engine.begin() as conn:
-            for table in (video_jobs, detection_events, cameras, stores, organizations):
+            for table in (video_jobs, detection_events, camera_calibrations, cameras, stores, organizations):
                 await conn.execute(delete(table).where(table.c.tenant_id == tenant))
         await engine.dispose()
 
@@ -132,3 +133,24 @@ async def test_expired_lease_is_fenced_and_retry_budget_is_bounded(queue_db):
         assert (
             await conn.execute(select(video_jobs.c.status).where(video_jobs.c.job_id == job_id))
         ).scalar_one() == "failed"
+
+
+@pytest.mark.asyncio
+async def test_job_retains_selected_calibration(queue_db):
+    engine, tenant, store, camera = queue_db
+    calibration = uuid4()
+    async with engine.begin() as conn:
+        await conn.execute(
+            insert(camera_calibrations).values(
+                tenant_id=tenant, store_id=store, camera_id=camera,
+                calibration_id=calibration, entry_line_y=0.4, inbound_direction="down",
+            )
+        )
+        with pytest.raises(ValueError, match="does not belong"):
+            await enqueue(conn, tenant, store, camera, DIGEST, datetime.now(UTC), calibration_id=uuid4())
+        await enqueue(conn, tenant, store, camera, DIGEST, datetime.now(UTC), calibration_id=calibration)
+        job = await claim(conn)
+        assert job is not None
+        assert job.calibration_id == calibration
+        assert job.entry_line_y == 0.4
+        assert job.inbound_direction == "down"
