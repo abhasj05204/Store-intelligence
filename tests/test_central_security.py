@@ -155,9 +155,7 @@ async def test_central_api_events_csv_and_metrics_workflow(central_db):
     )
     assert created.status_code == 201
     store_path = f"{path}/{created.json()['store_id']}"
-    camera = await client.post(
-        store_path + "/cameras", headers=owner, json={"name": "Entrance"}
-    )
+    camera = await client.post(store_path + "/cameras", headers=owner, json={"name": "Entrance"})
     assert camera.status_code == 201
     stamp = "2026-12-10T09:30:00+05:30"
     payload = {
@@ -178,18 +176,17 @@ async def test_central_api_events_csv_and_metrics_workflow(central_db):
     response = await client.post(store_path + "/events", headers=owner, json=payload)
     assert response.status_code == 200
     assert response.json() == {"accepted": 1, "duplicates": 0}
-    assert (
-        await client.post(store_path + "/events", headers=owner, json=payload)
-    ).json() == {"accepted": 0, "duplicates": 1}
+    assert (await client.post(store_path + "/events", headers=owner, json=payload)).json() == {
+        "accepted": 0,
+        "duplicates": 1,
+    }
     csv_data = (
         "external_id,occurred_at,amount_inr,kind\n"
         f"sale-1,{stamp},199.99,sale\n"
         f"refund-1,{stamp},-50.00,refund\n"
     )
     csv_headers = {**owner, "Content-Type": "text/csv"}
-    imported = await client.post(
-        store_path + "/sales/csv", headers=csv_headers, content=csv_data
-    )
+    imported = await client.post(store_path + "/sales/csv", headers=csv_headers, content=csv_data)
     assert imported.status_code == 200
     assert imported.json() == {"accepted": 2, "duplicates": 0}
     params = {"start": "2026-12-10T00:00:00Z", "end": "2026-12-11T00:00:00Z"}
