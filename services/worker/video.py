@@ -27,6 +27,7 @@ from services.api.src.app.db.video_jobs import (
     fail,
     renew,
 )
+from services.api.src.app.security.db_scope import require_worker_role
 from services.edge.src.pipeline.detect import process_video
 from services.edge.src.pipeline.submit import load_observations
 
@@ -95,9 +96,10 @@ async def register(args: argparse.Namespace) -> None:
     if not args.authorized:
         raise PermissionError("authorized footage required")
     digest = stage_clip(args.input, args.spool)
-    engine = postgres_engine()
+    engine = postgres_engine(os.environ["WORKER_POSTGRES_URL"])
     try:
         async with engine.begin() as conn:
+            await require_worker_role(conn)
             job_id = await enqueue(
                 conn,
                 args.tenant,
@@ -173,8 +175,10 @@ async def work_once(engine: AsyncEngine, spool: Path, model: Path) -> bool:
 
 
 async def work(args: argparse.Namespace) -> None:
-    engine = postgres_engine()
+    engine = postgres_engine(os.environ["WORKER_POSTGRES_URL"])
     try:
+        async with engine.connect() as conn:
+            await require_worker_role(conn)
         while True:
             processed = await work_once(engine, args.spool, args.model)
             if args.once:
