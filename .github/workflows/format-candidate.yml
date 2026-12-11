@@ -13,9 +13,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install uv==0.10.0
-      - run: uv sync --locked
+      - run: uv lock --python 3.12
+      - run: uv sync --locked --group vision
       - name: Produce reviewed formatter output
         run: |
+          echo 'LOCKFILE_BEGIN'
+          cat uv.lock
+          echo
+          echo 'LOCKFILE_END'
           uv run --locked ruff check --fix services packages tests
           uv run --locked ruff format services packages tests
           python - <<'PY'
@@ -24,8 +29,10 @@ jobs:
           paths = subprocess.check_output(['git', 'diff', '--name-only'], text=True).splitlines()
           print('FORMAT_BEGIN')
           for path in paths:
-              print(json.dumps({'path': path, 'content': base64.b64encode(Path(path).read_bytes()).decode()}))
+              if path.endswith('.py'):
+                  print(json.dumps({'path': path, 'content': base64.b64encode(Path(path).read_bytes()).decode()}))
           print('FORMAT_END')
           PY
-      - run: uv run --locked mypy services packages
-      - run: uv run --locked python -m pytest -q
+      - run: uv run --locked --group vision mypy services packages
+      - run: uv run --locked --group vision python -m pytest -q
+      - run: uv run --locked --group vision pip-audit --local

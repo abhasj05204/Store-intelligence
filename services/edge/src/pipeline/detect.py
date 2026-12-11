@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 from uuid import UUID, uuid4
 
 from packages.contracts.src.contracts.business import Observation
-from packages.vision.src.vision.association import ConsecutiveAssociation
+from packages.vision.src.vision.bytetrack_adapter import ByteTrackAssociation
 from packages.vision.src.vision.detector import PersonDetector
 from packages.vision.src.vision.tracker import Tracker
 
@@ -38,8 +38,7 @@ def process_video(
     import cv2
 
     tracker = Tracker(zones={}, entry_line_y=entry_line_y)
-    association = ConsecutiveAssociation()
-    detector = PersonDetector(model)
+    detector = PersonDetector(model, threshold=0.1)
     capture = cv2.VideoCapture(str(video))
     temp_path: Path | None = None
     frames = events = 0
@@ -49,6 +48,7 @@ def process_video(
         fps = float(capture.get(cv2.CAP_PROP_FPS))
         if not isfinite(fps) or not 0 < fps <= 240:
             raise ValueError("unsupported frame rate")
+        association = ByteTrackAssociation(fps)
         declared_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         max_frames = int(300 * fps)
         if declared_frames > max_frames:

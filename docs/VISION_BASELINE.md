@@ -48,3 +48,16 @@ uv run --locked python -m services.edge.src.pipeline.submit \
 
 If a request fails after previous batches succeeded, resend the same file;
 central idempotency skips exact duplicates and rejects conflicting IDs.
+
+## ByteTrack development candidate
+
+The normal recorded-clip pipeline now uses the optional trackers 2.6.0
+ByteTrackTracker implementation (Apache-2.0 project), with lower-confidence
+YOLOX detections for its second association stage. See
+https://trackers.roboflow.com/2.6.0/trackers/bytetrack/ and
+https://pypi.org/project/trackers/2.6.0/. The older consecutive-frame
+association remains a separate baseline. Only observed detections are passed
+to the event state machine; missing frames expire event state so a crossing
+is not manufactured across an unobserved gap. Tracking IDs are local to a clip.
+This conservative policy can undercount actual crossings; retail validation,
+model/licence review, occlusion tests and calibration are still required.
