@@ -50,7 +50,7 @@ class StoreEvent(BaseModel):
 
 class MetricsResponse(BaseModel):
     unique_visitors: int = Field(ge=0)
-    conversion_rate: float = Field(ge=0.0, le=1.0)
+    conversion_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     avg_dwell_per_zone: dict[str, float]
     queue_depth: int = Field(ge=0)
     abandonment_rate: float = Field(ge=0.0, le=1.0)
@@ -60,7 +60,7 @@ class FunnelResponse(BaseModel):
     entry_count: int = Field(ge=0)
     zone_visit_count: int = Field(ge=0)
     billing_queue_count: int = Field(ge=0)
-    purchase_count: int = Field(ge=0)
+    purchase_count: int | None = Field(default=None, ge=0)
     dropoff_percentages: dict[str, float]
 
 
