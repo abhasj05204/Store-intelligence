@@ -100,9 +100,11 @@ async def central_db(signer):
                 ],
             )
         app = create_app(api_engine, verifier)
-        async with app.router.lifespan_context(app):
-            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-                yield client, issue, tenant, other
+        async with (
+            app.router.lifespan_context(app),
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        ):
+            yield client, issue, tenant, other
     finally:
         async with engine.begin() as conn:
             for table in (
