@@ -30,3 +30,12 @@ half-open UTC interval (up to 31 days). Exact INR minor units, refund
 records and replay protection are supported. Transaction-to-visit ratio
 is not individual shopper conversion; data coverage is not yet verified.
 The older SQLite API remains a separate local-only prototype.
+
+## POS CSV upload
+
+POST /api/v1/organizations/{tenant_id}/stores/{store_id}/sales/csv
+with Content-Type: text/csv. Maximum 256 KiB and 500 rows. Header:
+`external_id,occurred_at,amount_inr,kind`. Use explicit timestamp offsets,
+positive sale amounts, negative refund amounts and no more than two decimal
+places. Each batch is atomic; conflicting external IDs fail with 409.
+Real POS connectors, adjustment lineage and reconciliation reports remain open.

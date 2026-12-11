@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import insert, select, text
@@ -33,6 +33,7 @@ from services.api.src.app.db.retail import (
     require_store,
 )
 from services.api.src.app.db.schema import cameras, memberships, organizations, stores
+from services.api.src.app.sales_csv import MAX_CSV_BYTES, parse_sales_csv
 from services.api.src.app.security.oidc import Identity, OIDCVerifier, TokenVerifier
 
 ADMIN_ROLES = frozenset({"owner", "admin"})
@@ -259,6 +260,38 @@ def create_app(engine: AsyncEngine, verifier: TokenVerifier) -> FastAPI:
             async with engine.begin() as conn:
                 await authorize(conn, identity, tenant_id, ADMIN_ROLES)
                 return await import_sales(conn, tenant_id, store_id, payload.records)
+        except MissingStore as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ReplayConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post(
+        "/api/v1/organizations/{tenant_id}/stores/{store_id}/sales/csv",
+        response_model=ImportResult,
+    )
+    async def post_sales_csv(
+        tenant_id: UUID,
+        store_id: UUID,
+        request: Request,
+        identity: Identity = identity_dependency,
+    ) -> ImportResult:
+        async with engine.connect() as conn:
+            await authorize(conn, identity, tenant_id, ADMIN_ROLES)
+        if request.headers.get("content-type", "").split(";")[0].strip() != "text/csv":
+            raise HTTPException(status_code=415, detail="expected text/csv")
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > MAX_CSV_BYTES:
+                raise HTTPException(status_code=413, detail="CSV exceeds 256 KiB")
+            body.extend(chunk)
+        try:
+            records = parse_sales_csv(bytes(body))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        try:
+            async with engine.begin() as conn:
+                await authorize(conn, identity, tenant_id, ADMIN_ROLES)
+                return await import_sales(conn, tenant_id, store_id, records)
         except MissingStore as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ReplayConflict as exc:
