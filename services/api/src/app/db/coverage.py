@@ -64,8 +64,7 @@ async def recorded_coverage(
     # clips starting before the requested interval.
     jobs = (
         await conn.execute(
-            select(video_jobs.c.camera_id, video_jobs.c.clip_start, video_jobs.c.duration_ms)
-            .where(
+            select(video_jobs.c.camera_id, video_jobs.c.clip_start, video_jobs.c.duration_ms).where(
                 video_jobs.c.tenant_id == tenant_id,
                 video_jobs.c.store_id == store_id,
                 video_jobs.c.status == "succeeded",

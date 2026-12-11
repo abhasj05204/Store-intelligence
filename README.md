@@ -51,8 +51,12 @@ analytics. See [foundation audit](docs/FOUNDATION_AUDIT.md) and
 ## Release limits
 
 API store assignments, tenant RLS, versioned horizontal calibration and a
-private local job queue are implemented. Restricted worker credentials,
-real provider integration, production upload/retention, actual camera
+private local job queue are implemented. The worker uses a distinct restricted database role; recorded clip span
+diagnostics and an offline counting evaluator are available. See
+[database security](docs/DATABASE_SECURITY.md),
+[recorded coverage](docs/RECORDED_COVERAGE.md), and
+[counting evaluation](docs/COUNTING_EVALUATION.md).
+Real provider integration, production upload/retention, actual camera
 accuracy and coverage, staff exclusion, web sign-in and browser E2E
 validation remain open. No pricing, customer pilot, real data,
 commercial license approval or production deployment is claimed.
