@@ -47,5 +47,5 @@ def test_pinned_model_on_generated_clip(tmp_path):
         0.5,
         authorized=True,
     )
-    assert result == {"frames_processed": 3, "events": 0}
+    assert result == {"frames_processed": 3, "events": 0, "duration_ms": 600}
     assert (tmp_path / "observations.jsonl").read_text() == ""

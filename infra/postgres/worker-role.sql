@@ -10,4 +10,4 @@ GRANT USAGE ON SCHEMA public TO retail_worker;
 GRANT SELECT ON stores, cameras, camera_calibrations, video_jobs, detection_events TO retail_worker;
 GRANT INSERT ON video_jobs, detection_events TO retail_worker;
 GRANT UPDATE (status, attempts, lease_token, lease_until, finished_at, frames_processed,
-    events_emitted, error_code) ON video_jobs TO retail_worker;
+    events_emitted, error_code, duration_ms) ON video_jobs TO retail_worker;

@@ -204,10 +204,17 @@ async def renew(conn: AsyncConnection, job: ClaimedJob) -> None:
 
 
 async def complete(
-    conn: AsyncConnection, job: ClaimedJob, records: list[Observation], frames: int
+    conn: AsyncConnection,
+    job: ClaimedJob,
+    records: list[Observation],
+    frames: int,
+    *,
+    duration_ms: int | None = None,
 ) -> None:
     if frames < 1 or any(record.camera_id != job.camera_id for record in records):
         raise ValueError("invalid video result")
+    if duration_ms is not None and not 0 < duration_ms <= 300_000:
+        raise ValueError("invalid recorded clip duration")
     # Renew takes the row lock until the transaction commits. The observations
     # and terminal state are therefore published together, or not at all.
     await renew(conn, job)
@@ -222,6 +229,7 @@ async def complete(
             lease_until=None,
             finished_at=func.now(),
             frames_processed=frames,
+            duration_ms=duration_ms,
             events_emitted=len(records),
             error_code=None,
         )

@@ -220,6 +220,7 @@ async def test_real_model_worker_publishes_success(queue_db, tmp_path):
         assert row["status"] == "succeeded"
         assert row["frames_processed"] == 3
         assert row["events_emitted"] == 0
+        assert row["duration_ms"] == 600
 
 
 @pytest.mark.asyncio

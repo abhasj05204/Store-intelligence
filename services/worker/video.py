@@ -115,7 +115,7 @@ async def register(args: argparse.Namespace) -> None:
         await engine.dispose()
 
 
-def infer(job: ClaimedJob, spool: Path, model: Path) -> tuple[list[Observation], int]:
+def infer(job: ClaimedJob, spool: Path, model: Path) -> tuple[list[Observation], int, int]:
     import cv2
 
     clip = verified_clip(spool, job.clip_sha256)
@@ -134,7 +134,7 @@ def infer(job: ClaimedJob, spool: Path, model: Path) -> tuple[list[Observation],
             )
         except cv2.error as exc:
             raise ValueError("video decoder or inference failed") from exc
-        return load_observations(output), result["frames_processed"]
+        return load_observations(output), result["frames_processed"], result["duration_ms"]
 
 
 async def heartbeat(engine: AsyncEngine, job: ClaimedJob, stop: asyncio.Event) -> None:
@@ -155,12 +155,12 @@ async def work_once(engine: AsyncEngine, spool: Path, model: Path) -> bool:
     pulse = asyncio.create_task(heartbeat(engine, job, stop))
     try:
         try:
-            records, frames = await asyncio.to_thread(infer, job, spool, model)
+            records, frames, duration_ms = await asyncio.to_thread(infer, job, spool, model)
         finally:
             stop.set()
             await pulse
         async with engine.begin() as conn:
-            await complete(conn, job, records, frames)
+            await complete(conn, job, records, frames, duration_ms=duration_ms)
         logger.info("video job succeeded: %s", job.job_id)
     except LeaseLost:
         logger.warning("video job lease lost: %s", job.job_id)

@@ -101,7 +101,11 @@ def process_video(
             os.fsync(stream.fileno())
         # Publish only a completed local result and do not overwrite a prior run.
         os.link(temp_path, output)
-        return {"frames_processed": frames, "events": events}
+        return {
+            "frames_processed": frames,
+            "events": events,
+            "duration_ms": max(1, round(frames * 1000 / fps)),
+        }
     finally:
         capture.release()
         if temp_path is not None:

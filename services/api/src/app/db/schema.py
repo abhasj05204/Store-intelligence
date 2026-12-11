@@ -151,6 +151,7 @@ video_jobs = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("finished_at", DateTime(timezone=True)),
     Column("frames_processed", Integer()),
+    Column("duration_ms", Integer()),
     Column("events_emitted", Integer()),
     Column("error_code", String(64)),
     ForeignKeyConstraint(
@@ -179,6 +180,10 @@ video_jobs = Table(
     ),
     CheckConstraint("entry_line_y > 0 AND entry_line_y < 1", name="ck_video_job_line"),
     CheckConstraint("attempts >= 0 AND attempts <= 3", name="ck_video_job_attempts"),
+    CheckConstraint(
+        "duration_ms IS NULL OR (duration_ms > 0 AND duration_ms <= 300000)",
+        name="ck_video_job_duration",
+    ),
     CheckConstraint(
         "status IN ('queued', 'running', 'succeeded', 'failed')", name="ck_video_job_status"
     ),
