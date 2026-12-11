@@ -1,0 +1,28 @@
+name: Prepare web lock and build
+on:
+  push:
+    branches: ['dev/d02-runtime-quality']
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts
+      - name: Record web lock
+        run: |
+          echo 'WEBLOCK_BEGIN'
+          cat package-lock.json
+          echo
+          echo 'WEBLOCK_END'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm audit --audit-level=high

@@ -1,0 +1,205 @@
+"use client";
+
+import { useState, type FormEvent, type ReactNode } from "react";
+
+type Role = "owner" | "admin" | "operator" | "viewer";
+type Organization = { tenant_id: string; name: string; role: Role };
+type Store = { store_id: string; name: string; timezone: string };
+type Camera = { camera_id: string; name: string; enabled: boolean };
+type Metrics = {
+  start: string; end: string; observed_entries: number; sales_count: number;
+  refund_count: number; net_sales_minor: number; transaction_to_visit_ratio: number | null;
+  conversion_rate: null; coverage_verified: boolean; currency: "INR";
+};
+type ImportResult = { accepted: number; duplicates: number };
+
+const currency = new Intl.NumberFormat("en-IN", {
+  style: "currency", currency: "INR", maximumFractionDigits: 2,
+});
+const count = new Intl.NumberFormat("en-IN");
+const day = (offset: number) => {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d.toISOString().slice(0, 10);
+};
+
+async function api<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  headers.set("Authorization", "Bearer " + token);
+  const response = await fetch("/backend/api/v1" + path, {
+    ...init, headers, cache: "no-store", redirect: "error",
+  });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const detail = body && typeof body === "object" && "detail" in body
+      ? body.detail : undefined;
+    throw new Error(typeof detail === "string" ? detail : "Request failed (" + response.status + ")");
+  }
+  return response.json() as Promise<T>;
+}
+const json = (body: object): RequestInit => ({
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+
+function Metric({ label, value, note }: { label: string; value: ReactNode; note: string }) {
+  return <article className="metric"><span>{label}</span><strong>{value}</strong><small>{note}</small></article>;
+}
+
+export default function Dashboard() {
+  const [draft, setDraft] = useState("");
+  const [token, setToken] = useState("");
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [tenant, setTenant] = useState("");
+  const [stores, setStores] = useState<Store[]>([]);
+  const [store, setStore] = useState("");
+  const [cameras, setCameras] = useState<Camera[]>([]);
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [start, setStart] = useState(() => day(-7));
+  const [end, setEnd] = useState(() => day(1));
+  const [storeName, setStoreName] = useState("");
+  const [timezone, setTimezone] = useState("Asia/Kolkata");
+  const [cameraName, setCameraName] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const org = organizations.find(o => o.tenant_id === tenant);
+  const admin = org?.role === "owner" || org?.role === "admin";
+  const path = "/organizations/" + encodeURIComponent(tenant) + "/stores";
+  const storePath = path + "/" + encodeURIComponent(store);
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try { await action(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unexpected request failure"); }
+    finally { setBusy(false); }
+  }
+  async function connect(e: FormEvent) {
+    e.preventDefault();
+    await run(async () => {
+      const value = draft.trim();
+      const items = await api<Organization[]>("/organizations", value);
+      setToken(value); setDraft(""); setOrganizations(items);
+      setTenant(""); setStore(""); setStores([]); setCameras([]); setMetrics(null);
+      if (!items.length) setNotice("No organization membership. Ask your administrator to bootstrap access.");
+    });
+  }
+  function signOut() {
+    setToken(""); setDraft(""); setOrganizations([]); setTenant(""); setStore("");
+    setStores([]); setCameras([]); setMetrics(null); setFile(null); setError(""); setNotice("");
+  }
+  async function chooseTenant(value: string) {
+    setTenant(value); setStore(""); setStores([]); setCameras([]); setMetrics(null); setFile(null);
+    if (!value) return;
+    await run(async () => {
+      setStores(await api<Store[]>("/organizations/" + encodeURIComponent(value) + "/stores", token));
+    });
+  }
+  async function chooseStore(value: string) {
+    setStore(value); setCameras([]); setMetrics(null); setFile(null);
+    if (!value) return;
+    await run(async () => {
+      setCameras(await api<Camera[]>(path + "/" + encodeURIComponent(value) + "/cameras", token));
+    });
+  }
+  async function refresh() {
+    await run(async () => {
+      if (!start || !end || start >= end) throw new Error("Choose a positive UTC date interval.");
+      const query = new URLSearchParams({
+        start: start + "T00:00:00Z", end: end + "T00:00:00Z",
+      });
+      setMetrics(await api<Metrics>(storePath + "/metrics?" + query, token));
+    });
+  }
+  async function addStore(e: FormEvent) {
+    e.preventDefault();
+    await run(async () => {
+      await api<Store>(path, token, json({ name: storeName.trim(), timezone }));
+      setStoreName("");
+      setStores(await api<Store[]>(path, token));
+      setNotice("Store created.");
+    });
+  }
+  async function addCamera(e: FormEvent) {
+    e.preventDefault();
+    await run(async () => {
+      await api<Camera>(storePath + "/cameras", token, json({ name: cameraName.trim() }));
+      setCameraName("");
+      setCameras(await api<Camera[]>(storePath + "/cameras", token));
+      setNotice("Camera registered. Stream and calibration setup are separate.");
+    });
+  }
+  async function importCsv(e: FormEvent) {
+    e.preventDefault();
+    await run(async () => {
+      if (!file) throw new Error("Choose a POS CSV file.");
+      if (file.size > 256 * 1024) throw new Error("CSV exceeds 256 KiB.");
+      const result = await api<ImportResult>(storePath + "/sales/csv", token, {
+        method: "POST", headers: { "Content-Type": "text/csv" }, body: file,
+      });
+      setNotice("Imported " + result.accepted + " records; " + result.duplicates + " duplicates.");
+      setFile(null); setMetrics(null);
+    });
+  }
+
+  return (
+    <main>
+      <header className="top"><div className="brand"><div className="mark">SI</div><div>
+        <span className="eyebrow">STORE INTELLIGENCE</span><h1>Retail overview</h1>
+      </div></div>{token && <button className="secondary" disabled={busy} onClick={signOut}>Disconnect</button>}</header>
+      <p className="banner">Development console · uses real authorized API data. Access tokens stay in memory; production sign-in and camera calibration are pending.</p>
+      {error && <p role="alert" className="error">{error}</p>}
+      {notice && <p role="status" className="notice">{notice}</p>}
+      {!token ? (
+        <section className="panel connect"><h2>Connect to the central API</h2>
+          <p>Use an access token issued for the configured API audience. No token is stored in browser storage.</p>
+          <form onSubmit={connect}><label htmlFor="access">Access token</label>
+            <input id="access" type="password" autoComplete="off" required value={draft} onChange={e => setDraft(e.target.value)} />
+            <button disabled={busy || !draft.trim()}>{busy ? "Connecting…" : "Connect"}</button>
+          </form>
+        </section>
+      ) : (
+        <>
+          <section className="panel filters">
+            <label>Organization<select disabled={busy} value={tenant} onChange={e => void chooseTenant(e.target.value)}>
+              <option value="">Select organization</option>
+              {organizations.map(o => <option key={o.tenant_id} value={o.tenant_id}>{o.name} · {o.role}</option>)}
+            </select></label>
+            <label>Store<select disabled={busy || !tenant} value={store} onChange={e => void chooseStore(e.target.value)}>
+              <option value="">Select store</option>
+              {stores.map(s => <option key={s.store_id} value={s.store_id}>{s.name}</option>)}
+            </select></label>
+            <label>Start (UTC)<input type="date" disabled={busy} value={start} onChange={e => { setStart(e.target.value); setMetrics(null); }} /></label>
+            <label>End, exclusive (UTC)<input type="date" disabled={busy} value={end} onChange={e => { setEnd(e.target.value); setMetrics(null); }} /></label>
+            <button disabled={!store || busy} onClick={() => void refresh()}>Load metrics</button>
+          </section>
+          <section className="metric-grid" aria-label="Retail metrics">
+            <Metric label="Observed entries" value={metrics ? count.format(metrics.observed_entries) : "—"} note="Recorded crossings only" />
+            <Metric label="Net sales" value={metrics ? currency.format(metrics.net_sales_minor / 100) : "—"} note="Sales less refund records" />
+            <Metric label="Transactions" value={metrics ? count.format(metrics.sales_count) : "—"} note={metrics ? count.format(metrics.refund_count) + " refunds" : "POS sale records"} />
+            <Metric label="Transaction / visit" value={metrics?.transaction_to_visit_ratio != null ? (metrics.transaction_to_visit_ratio * 100).toFixed(1) + "%" : "—"} note="Not individual shopper conversion" />
+          </section>
+          <p className="coverage">{metrics ? (metrics.coverage_verified ? "Coverage verified" : "Coverage unverified. Missing observations may undercount actual traffic.") : "Select a store and interval, then load metrics. No sample values are substituted."}</p>
+          <div className="columns">
+            <section className="panel"><h2>Camera registry</h2>
+              {!store ? <p>Select a store to view its cameras.</p> : cameras.length ? (
+                <ul className="camera-list">{cameras.map(c => <li key={c.camera_id}><div><strong>{c.name}</strong><small>{c.camera_id}</small></div><span>{c.enabled ? "Enabled" : "Disabled"}</span></li>)}</ul>
+              ) : <p>No registered cameras.</p>}
+              {admin && store && <form onSubmit={addCamera}><label>Camera name<input required maxLength={200} value={cameraName} onChange={e => setCameraName(e.target.value)} /></label><button disabled={busy || !cameraName.trim()}>Register camera</button></form>}
+            </section>
+            <section className="panel"><h2>POS data</h2><p>CSV header: <code>external_id,occurred_at,amount_inr,kind</code></p>
+              {admin && store ? <form onSubmit={importCsv}><label>Transaction CSV<input key={file ? "selected" : "empty"} type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label><button disabled={busy || !file}>Import CSV</button></form> : <p>Store administrator access is required to import transactions.</p>}
+            </section>
+          </div>
+          {admin && <section className="panel"><h2>Add a store</h2><form className="inline-form" onSubmit={addStore}>
+            <label>Store name<input required maxLength={200} value={storeName} onChange={e => setStoreName(e.target.value)} /></label>
+            <label>IANA timezone<input required value={timezone} onChange={e => setTimezone(e.target.value)} /></label>
+            <button disabled={busy || !storeName.trim()}>Create store</button>
+          </form></section>}
+        </>
+      )}
+      <footer>Store Intelligence · development build · no raw CCTV footage is uploaded through this console.</footer>
+    </main>
+  );
+}
