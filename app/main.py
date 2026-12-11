@@ -18,8 +18,8 @@ from app.metrics import get_store_heatmap, get_store_metrics
 from app.models import (
     AnomalyResponse,
     FunnelResponse,
-    HeatmapResponse,
     HealthResponse,
+    HeatmapResponse,
     MetricsResponse,
     StoreEvent,
 )
