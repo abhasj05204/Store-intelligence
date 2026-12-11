@@ -11,3 +11,5 @@ All current endpoints use UTC reporting days, not local store days. The producti
 - Queue depth is an estimate based on joins observed within the last 30 minutes on the same UTC day, terminated by observed exit or abandonment. Abandonment is a same-day state-transition ratio, not a confirmed service outcome.
 - Heatmap visits count zone-enter observations, not dwell heartbeats. Dwell averages use completed zone-exit observations. A heatmap with no completed dwell observations retains the legacy zero display until D13 adds coverage-aware metric types.
 - The funnel counts sequential entry, zone and queue observations within the same session; timestamps are second-resolution and ties do not prove exact order. Coverage-aware alerts and full service lifecycle support are deferred.
+
+- The fixture-driven tracker now requires an observed entrance crossing, never merges IDs by appearance, and does not fabricate exits at clip end. Its single-camera state machine is not a detector or tracking algorithm. Calibration, tracker expiry, occlusion handling and coverage recovery remain D08–D11 work.

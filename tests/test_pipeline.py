@@ -1,16 +1,3 @@
-# PROMPT: "Write pytest tests for a retail CCTV detection pipeline that emits structured
-# JSON events. Cover: emit_event schema validation, emit_batch partial failure, tracker
-# Re-ID (new track, re-entry within window, re-entry outside window), zone assignment,
-# dwell heartbeat at 30s, exit detection on line crossing, staff classification,
-# flush_exits at end of clip, and group entry (3 people same frame emits 3 ENTRY events)."
-#
-# CHANGES MADE:
-# - Added explicit assertion that emit rejects events missing required fields
-# - Added group-entry test (3 distinct track_ids → 3 ENTRY events, not 1)
-# - Changed re-entry window boundary test to use ts_offset_ms = window + 1 (exclusive)
-# - Added flush_exits test to verify clip-end EXIT emission
-# - Replaced MagicMock file writes with tmp_path fixture (cleaner, no patch needed)
-
 from __future__ import annotations
 
 import json
@@ -46,8 +33,8 @@ def _base_event(**overrides) -> dict:
     return event
 
 
-def _make_tracker(entry_line_y: float = 0.55, reentry_window_ms: float = 120_000) -> Tracker:
-    return Tracker(entry_line_y=entry_line_y, reentry_window_ms=reentry_window_ms)
+def _make_tracker(entry_line_y: float = 0.55) -> Tracker:
+    return Tracker(entry_line_y=entry_line_y)
 
 
 def _bbox_at(cx_frac: float, cy_frac: float, fw: int = 1920, fh: int = 1080):
@@ -100,128 +87,80 @@ class TestEmitEvent:
         assert len(result["errors"]) == 1
 
 
-# ── Tracker tests ─────────────────────────────────────────────────────────────
-
-class TestTrackerNewTrack:
-    def test_new_track_below_line_emits_entry(self):
-        t = _make_tracker(entry_line_y=0.50)
-        bbox = _bbox_at(0.5, 0.70)   # centroid below line
-        events = t.update(1, bbox, 0.9, 1920, 1080, 0.0, is_staff=False)
-        types = [e["event_type"] for e in events]
-        assert "ENTRY" in types
-
-    def test_new_track_above_line_no_entry(self):
-        t = _make_tracker(entry_line_y=0.50)
-        bbox = _bbox_at(0.5, 0.20)   # centroid above line
-        events = t.update(1, bbox, 0.9, 1920, 1080, 0.0, is_staff=False)
-        types = [e["event_type"] for e in events]
-        assert "ENTRY" not in types
-
-    def test_staff_track_is_staff_true(self):
-        t = _make_tracker()
-        bbox = _bbox_at(0.5, 0.70)
-        events = t.update(1, bbox, 0.9, 1920, 1080, 0.0, is_staff=True)
-        for e in events:
-            assert e["is_staff"] is True
+# Tracker observations are fixture rows, not real inference.
 
 
-class TestTrackerReentry:
-    def test_reentry_within_window(self):
-        t = _make_tracker(reentry_window_ms=120_000)
-        bbox = _bbox_at(0.5, 0.70)
-        # First appearance — ENTRY
-        t.update(1, bbox, 0.9, 1920, 1080, 0.0, is_staff=False)
-        # Second appearance with same appearance key, within window — REENTRY
-        events = t.update(2, bbox, 0.9, 1920, 1080, 60_000.0, is_staff=False)
-        types = [e["event_type"] for e in events]
-        assert "REENTRY" in types
-
-    def test_reentry_outside_window_is_new_entry(self):
-        t = _make_tracker(reentry_window_ms=120_000)
-        bbox = _bbox_at(0.5, 0.70)
-        t.update(1, bbox, 0.9, 1920, 1080, 0.0, is_staff=False)
-        # 121 s later — beyond window → new visitor, new ENTRY
-        events = t.update(2, bbox, 0.9, 1920, 1080, 121_000.0, is_staff=False)
-        types = [e["event_type"] for e in events]
-        assert "ENTRY" in types
-        assert "REENTRY" not in types
+def observe(tracker, track_id, x, y, ms, staff=False):
+    return tracker.update(track_id, _bbox_at(x, y), 0.9, 1920, 1080, ms, staff)
 
 
-class TestTrackerZoneAndDwell:
-    def test_zone_enter_on_zone_change(self):
-        t = _make_tracker()
-        # Start outside any zone
-        bbox_out = _bbox_at(0.5, 0.70)
-        t.update(1, bbox_out, 0.9, 1920, 1080, 0.0, is_staff=False)
-
-        # Move into SKINCARE zone (default: x<0.5, y<0.45)
-        bbox_in = _bbox_at(0.25, 0.20)
-        events = t.update(1, bbox_in, 0.9, 1920, 1080, 1_000.0, is_staff=False)
-        types = [e["event_type"] for e in events]
-        assert "ZONE_ENTER" in types
-
-    def test_dwell_heartbeat_emitted_after_30s(self):
-        t = _make_tracker()
-        bbox = _bbox_at(0.25, 0.20)
-        t.update(1, bbox, 0.9, 1920, 1080, 0.0, is_staff=False)
-        # Same zone, 31 s later
-        events = t.update(1, bbox, 0.9, 1920, 1080, 31_000.0, is_staff=False)
-        types = [e["event_type"] for e in events]
-        assert "ZONE_DWELL" in types
-
-    def test_dwell_not_emitted_before_30s(self):
-        t = _make_tracker()
-        bbox = _bbox_at(0.25, 0.20)
-        t.update(1, bbox, 0.9, 1920, 1080, 0.0, is_staff=False)
-        events = t.update(1, bbox, 0.9, 1920, 1080, 25_000.0, is_staff=False)
-        types = [e["event_type"] for e in events]
-        assert "ZONE_DWELL" not in types
+def test_first_sighting_is_not_entry():
+    tracker = _make_tracker()
+    assert observe(tracker, 1, 0.25, 0.2, 0) == []
+    assert observe(tracker, 2, 0.25, 0.8, 0) == []
 
 
-class TestTrackerExit:
-    def test_exit_on_line_cross_outbound(self):
-        t = _make_tracker(entry_line_y=0.50)
-        # Appear below line (entered)
-        bbox_below = _bbox_at(0.5, 0.70)
-        t.update(1, bbox_below, 0.9, 1920, 1080, 0.0, is_staff=False)
-        # Move above line (exit direction: bottom → top is exit for inbound-entry setup)
-        # Our convention: prev_cy <= line_y < cy → exit (moving down = exit)
-        # So: start above line, move to below line = EXIT
-        t2 = _make_tracker(entry_line_y=0.50)
-        bbox_above = _bbox_at(0.5, 0.30)
-        t2.update(1, bbox_above, 0.9, 1920, 1080, 0.0, is_staff=False)
-        # Force entered=True
-        t2._tracks[1].entered = True
-        bbox_below2 = _bbox_at(0.5, 0.70)
-        events = t2.update(1, bbox_below2, 0.9, 1920, 1080, 5_000.0, is_staff=False)
-        types = [e["event_type"] for e in events]
-        assert "EXIT" in types
-
-    def test_flush_exits_emits_exit_for_open_sessions(self):
-        t = _make_tracker()
-        bbox = _bbox_at(0.5, 0.70)
-        t.update(1, bbox, 0.9, 1920, 1080, 0.0, is_staff=False)
-        # Mark as entered without explicit exit
-        t._tracks[1].entered = True
-        t._tracks[1].exited  = False
-        events = t.flush_exits(60_000.0)
-        types = [e["event_type"] for e in events]
-        assert "EXIT" in types
+def test_confirmed_crossing_and_exit():
+    tracker = _make_tracker()
+    observe(tracker, 1, 0.25, 0.8, 0)
+    inside = observe(tracker, 1, 0.25, 0.2, 1000)
+    entry = next(e for e in inside if e["event_type"] == "ENTRY")
+    outside = observe(tracker, 1, 0.25, 0.8, 3000)
+    exit_event = next(e for e in outside if e["event_type"] == "EXIT")
+    assert entry["visitor_id"] == exit_event["visitor_id"]
+    assert observe(tracker, 1, 0.25, 0.8, 4000) == []
 
 
-class TestGroupEntry:
-    def test_three_people_same_frame_emit_three_entries(self):
-        """
-        Group entry: 3 distinct track_ids arriving at the same timestamp
-        must produce 3 ENTRY events (not 1).
-        """
-        t = _make_tracker(entry_line_y=0.50)
-        all_events = []
-        for track_id, x_offset in enumerate([0.3, 0.5, 0.7]):
-            bbox = _bbox_at(x_offset, 0.70)
-            all_events += t.update(track_id, bbox, 0.9, 1920, 1080, 0.0, is_staff=False)
+def test_group_entries_with_similar_boxes_remain_distinct():
+    tracker = _make_tracker()
+    entries = []
+    for track_id in range(3):
+        observe(tracker, track_id, 0.25, 0.8, 0)
+        events = observe(tracker, track_id, 0.25, 0.2, 1000)
+        entries.extend(e for e in events if e["event_type"] == "ENTRY")
+    assert len(entries) == 3
+    assert len({e["visitor_id"] for e in entries}) == 3
 
-        entry_events = [e for e in all_events if e["event_type"] == "ENTRY"]
-        assert len(entry_events) == 3
-        visitor_ids = {e["visitor_id"] for e in entry_events}
-        assert len(visitor_ids) == 3, "Each person should have a distinct visitor_id"
+
+def test_same_track_reentry_is_a_new_visit():
+    tracker = _make_tracker()
+    observe(tracker, 1, 0.25, 0.8, 0)
+    first = observe(tracker, 1, 0.25, 0.2, 1000)[0]
+    observe(tracker, 1, 0.25, 0.8, 2000)
+    second = observe(tracker, 1, 0.25, 0.2, 3000)[0]
+    assert first["event_type"] == second["event_type"] == "ENTRY"
+    assert first["visitor_id"] != second["visitor_id"]
+
+
+def test_dwell_uses_observed_zone_start():
+    tracker = _make_tracker()
+    observe(tracker, 1, 0.25, 0.8, 0)
+    events = observe(tracker, 1, 0.25, 0.2, 1000)
+    assert any(e["event_type"] == "ZONE_ENTER" for e in events)
+    assert not observe(tracker, 1, 0.25, 0.2, 30000)
+    events = observe(tracker, 1, 0.25, 0.2, 31000)
+    assert next(e for e in events if e["event_type"] == "ZONE_DWELL")["dwell_ms"] == 30000
+    events = observe(tracker, 1, 0.75, 0.2, 35000)
+    assert next(e for e in events if e["event_type"] == "ZONE_EXIT")["dwell_ms"] == 34000
+
+
+def test_end_of_clip_does_not_invent_exit():
+    tracker = _make_tracker()
+    observe(tracker, 1, 0.25, 0.8, 0)
+    observe(tracker, 1, 0.25, 0.2, 1000)
+    assert tracker.flush_exits(60000) == []
+    assert observe(tracker, 1, 0.25, 0.2, 0) == []
+
+
+def test_staff_flag_propagates():
+    tracker = _make_tracker()
+    observe(tracker, 1, 0.25, 0.8, 0, staff=True)
+    events = observe(tracker, 1, 0.25, 0.2, 1000, staff=True)
+    assert events and all(e["is_staff"] for e in events)
+
+
+def test_out_of_order_observation_rejected():
+    tracker = _make_tracker()
+    observe(tracker, 1, 0.25, 0.8, 1000)
+    with pytest.raises(ValueError, match="ordered"):
+        observe(tracker, 1, 0.25, 0.2, 0)
