@@ -226,6 +226,14 @@ async def test_central_api_events_csv_and_metrics_workflow(central_db):
     assert metrics["net_sales_minor"] == 14999
     assert metrics["conversion_rate"] is None
     assert metrics["coverage_verified"] is False
+    coverage = await client.get(store_path + "/recorded-coverage", headers=viewer, params=params)
+    assert coverage.status_code == 200
+    assert coverage.json()["coverage_verified"] is False
+    assert coverage.json()["cameras"][0]["processed_span_seconds"] == 0
+    assert coverage.json()["cameras"][0]["successful_clips"] == 0
+    assert (
+        await client.get(store_path + "/recorded-coverage", headers={}, params=params)
+    ).status_code == 401
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import DBAPIError
 
 from packages.contracts.src.contracts.business import Observation
+from services.api.src.app.db.coverage import recorded_coverage
 from services.api.src.app.db.engine import postgres_engine
 from services.api.src.app.db.retail import ReplayConflict
 from services.api.src.app.db.schema import (
@@ -255,3 +256,22 @@ async def test_restricted_worker_can_publish_events(queue_db):
             )
     finally:
         await worker.dispose()
+
+
+@pytest.mark.asyncio
+async def test_recorded_coverage_merges_successful_clips(queue_db):
+    engine, tenant, store, camera = queue_db
+    stamp = datetime(2026, 12, 10, tzinfo=UTC)
+    async with engine.begin() as conn:
+        for index, digest in enumerate(("b" * 64, "c" * 64)):
+            await enqueue(
+                conn, tenant, store, camera, digest, stamp + timedelta(seconds=index * 10), 0.5
+            )
+            job = await claim(conn)
+            assert job is not None
+            await complete(conn, job, [], 100, duration_ms=20_000)
+        await enqueue(conn, tenant, store, camera, "d" * 64, stamp, 0.5)
+        report = await recorded_coverage(conn, tenant, store, stamp, stamp + timedelta(minutes=1))
+        assert not report.coverage_verified
+        assert report.cameras[0].processed_span_seconds == 30
+        assert report.cameras[0].successful_clips == 2

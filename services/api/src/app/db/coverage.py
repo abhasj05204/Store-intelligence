@@ -26,9 +26,7 @@ class RecordedCoverage(BaseModel):
     coverage_verified: bool = False
 
 
-def union_seconds(
-    spans: list[tuple[datetime, datetime]], start: datetime, end: datetime
-) -> float:
+def union_seconds(spans: list[tuple[datetime, datetime]], start: datetime, end: datetime) -> float:
     """Clip half-open intervals to the window and merge overlaps."""
     clipped = sorted(
         (max(a, start), min(b, end)) for a, b in spans if a < b and a < end and b > start

@@ -12,6 +12,11 @@ type Metrics = {
   conversion_rate: null; coverage_verified: boolean; currency: "INR";
 };
 type ImportResult = { accepted: number; duplicates: number };
+type RecordedCoverage = {
+  start: string; end: string; coverage_verified: boolean;
+  cameras: { camera_id: string; enabled: boolean; processed_span_seconds: number;
+    successful_clips: number; unknown_duration_clips: number }[];
+};
 type Calibration = {
   calibration_id: string; entry_line_y: number; inbound_direction: "up" | "down"; created_at?: string;
 };
@@ -63,6 +68,7 @@ export default function Dashboard() {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [jobs, setJobs] = useState<VideoJob[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [coverage, setCoverage] = useState<RecordedCoverage | null>(null);
   const [start, setStart] = useState(() => day(-7));
   const [end, setEnd] = useState(() => day(1));
   const [storeName, setStoreName] = useState("");
@@ -94,23 +100,23 @@ export default function Dashboard() {
       const value = draft.trim();
       const items = await api<Organization[]>("/organizations", value);
       setToken(value); setDraft(""); setOrganizations(items);
-      setTenant(""); setStore(""); setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null);
+      setTenant(""); setStore(""); setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setCoverage(null);
       if (!items.length) setNotice("No organization membership. Ask your administrator to bootstrap access.");
     });
   }
   function signOut() {
     setToken(""); setDraft(""); setOrganizations([]); setTenant(""); setStore("");
-    setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setFile(null); setError(""); setNotice("");
+    setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setCoverage(null); setFile(null); setError(""); setNotice("");
   }
   async function chooseTenant(value: string) {
-    setTenant(value); setStore(""); setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setFile(null);
+    setTenant(value); setStore(""); setStores([]); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setCoverage(null); setFile(null);
     if (!value) return;
     await run(async () => {
       setStores(await api<Store[]>("/organizations/" + encodeURIComponent(value) + "/stores", token));
     });
   }
   async function chooseStore(value: string) {
-    setStore(value); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setFile(null);
+    setStore(value); setCameras([]); setJobs([]); setCalCamera(""); setCalibrations([]); setMetrics(null); setCoverage(null); setFile(null);
     if (!value) return;
     await run(async () => {
       const base = path + "/" + encodeURIComponent(value);
@@ -126,7 +132,12 @@ export default function Dashboard() {
       const query = new URLSearchParams({
         start: start + "T00:00:00Z", end: end + "T00:00:00Z",
       });
-      setMetrics(await api<Metrics>(storePath + "/metrics?" + query, token));
+      setMetrics(null); setCoverage(null);
+      const [nextMetrics, nextCoverage] = await Promise.all([
+        api<Metrics>(storePath + "/metrics?" + query, token),
+        api<RecordedCoverage>(storePath + "/recorded-coverage?" + query, token),
+      ]);
+      setMetrics(nextMetrics); setCoverage(nextCoverage);
     });
   }
   async function refreshJobs() {
@@ -176,7 +187,7 @@ export default function Dashboard() {
         method: "POST", headers: { "Content-Type": "text/csv" }, body: file,
       });
       setNotice("Imported " + result.accepted + " records; " + result.duplicates + " duplicates.");
-      form.reset(); setFile(null); setMetrics(null);
+      form.reset(); setFile(null); setMetrics(null); setCoverage(null);
     });
   }
 
@@ -207,8 +218,8 @@ export default function Dashboard() {
               <option value="">Select store</option>
               {stores.map(s => <option key={s.store_id} value={s.store_id}>{s.name}</option>)}
             </select></label>
-            <label>Start (UTC)<input type="date" disabled={busy} value={start} onChange={e => { setStart(e.target.value); setMetrics(null); }} /></label>
-            <label>End, exclusive (UTC)<input type="date" disabled={busy} value={end} onChange={e => { setEnd(e.target.value); setMetrics(null); }} /></label>
+            <label>Start (UTC)<input type="date" disabled={busy} value={start} onChange={e => { setStart(e.target.value); setMetrics(null); setCoverage(null); }} /></label>
+            <label>End, exclusive (UTC)<input type="date" disabled={busy} value={end} onChange={e => { setEnd(e.target.value); setMetrics(null); setCoverage(null); }} /></label>
             <button disabled={!store || busy} onClick={() => void refresh()}>Load metrics</button>
           </section>
           <section className="metric-grid" aria-label="Retail metrics">
@@ -218,6 +229,12 @@ export default function Dashboard() {
             <Metric label="Transaction / visit" value={metrics?.transaction_to_visit_ratio != null ? (metrics.transaction_to_visit_ratio * 100).toFixed(1) + "%" : "—"} note="Not individual shopper conversion" />
           </section>
           <p className="coverage">{metrics ? (metrics.coverage_verified ? "Coverage verified" : "Coverage unverified. Missing observations may undercount actual traffic.") : "Select a store and interval, then load metrics. No sample values are substituted."}</p>
+          {coverage && <section className="panel"><h2>Recorded clip coverage</h2>
+            <p className="coverage">Processed video span in the selected UTC interval. Overlapping clips count once for time; observations may still overlap. This is not live uptime or verified counting coverage.</p>
+            {coverage.cameras.length ? <div className="table-scroll"><table><thead><tr><th>Camera</th><th>Processed minutes</th><th>Successful clips</th><th>Unknown duration</th></tr></thead>
+              <tbody>{coverage.cameras.map(c => <tr key={c.camera_id}><td>{cameras.find(camera => camera.camera_id === c.camera_id)?.name ?? c.camera_id}{!c.enabled && " (disabled)"}</td>
+                <td>{(c.processed_span_seconds / 60).toFixed(2)}</td><td>{c.successful_clips}</td><td>{c.unknown_duration_clips}</td></tr>)}</tbody></table></div> : <p>No registered cameras.</p>}
+          </section>}
           <div className="columns">
             <section className="panel"><h2>Camera registry</h2>
               {!store ? <p>Select a store to view its cameras.</p> : cameras.length ? (
